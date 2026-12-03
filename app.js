@@ -1621,8 +1621,28 @@ function mensagemErro(e){
 const CFG_IG = {v: {k: "views", nome: "visualizações", cor: "#007AFF"}, a: {k: "reach", nome: "contas alcançadas", cor: "#AF52DE"}};
 function graficoDiario(linhas, ini, fim, cfg = CFG_IG){
   const fv = cfg.v.f || fmtK;
-  const W = 960, H = 280, pb = 30, pt = 34, esq = 44;
+  const W = 960, pb = 30, esq = 44;
   const dias = dif(ini, fim) + 1, bw = (W - esq) / dias;
+  // faixas das campanhas e eventos do calendário: cada uma ganha uma linha no topo sem encostar na vizinha
+  const LARG_LETRA = 6.6, ALT_LINHA = 16, MAX_LINHAS = 3;
+  const its = itensNoPeriodo(ini, fim, i => ["Campanha","Evento","Talk","Feira"].includes(i.formato) && i.statusData !== "cancelada" && i.cat !== "Agenda externa")
+    .map(i => { const a = i.ini < ini ? ini : i.ini, b = i.fim > fim ? fim : i.fim; return {i, x1: esq + dif(ini, a) * bw, x2: esq + (dif(ini, b) + 1) * bw}; })
+    .sort((p, q) => p.x1 - q.x1 || (q.x2 - q.x1) - (p.x2 - p.x1)).slice(0, 14);
+  const livre = [];                                   // até onde cada linha já está ocupada (barra + nome)
+  its.forEach(f => {
+    const ocupa = Math.max(f.x2, f.x1 + 4 + f.i.nome.length * LARG_LETRA) + 10;
+    let lin = livre.findIndex(v => v <= f.x1);
+    if(lin === -1 && livre.length < MAX_LINHAS){ lin = livre.length; livre.push(0); }
+    if(lin === -1) lin = livre.indexOf(Math.min(...livre));   // sem espaço: entra na linha que libera antes e o nome é encurtado
+    f.lin = lin; livre[lin] = Math.max(livre[lin], ocupa);
+  });
+  // o nome vai até o início da próxima faixa da mesma linha (ou até a borda do gráfico)
+  its.forEach(f => {
+    const prox = its.filter(g => g.lin === f.lin && g.x1 > f.x1).reduce((m, g) => Math.min(m, g.x1), W);
+    const cabe = Math.floor((prox - f.x1 - 10) / LARG_LETRA);
+    f.rot = cabe < 3 ? "" : f.i.nome.length > cabe ? f.i.nome.slice(0, cabe - 1).trimEnd() + "…" : f.i.nome;
+  });
+  const nLin = livre.length, pt = nLin ? 12 + nLin * ALT_LINHA : 14, H = 246 + pt;
   const mapa = Object.fromEntries(linhas.map(r => [chaveD(r.d), r]));
   const serie = [...Array(dias)].map((_, k) => { const d = somar(ini, k), r = mapa[chaveD(d)] || {}; return {d, r, v: +r[cfg.v.k] || 0, a: cfg.a ? (+r[cfg.a.k] || 0) : 0}; });
   const mx = Math.max(10, ...serie.map(s => s.v)); const passo = Math.pow(10, Math.floor(Math.log10(mx))) * (mx / Math.pow(10, Math.floor(Math.log10(mx))) > 5 ? 2 : 1); const topo = Math.ceil(mx / passo) * passo;
@@ -1630,13 +1650,8 @@ function graficoDiario(linhas, ini, fim, cfg = CFG_IG){
   const grades = [...Array(Math.round(topo / passo) + 1)].map((_, i) => i * passo).map(v => `<line class="grade-l" x1="${esq}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="eixo" x="${esq - 8}" y="${y(v) + 4}" text-anchor="end">${fv(v)}</text>`).join("");
   const linha = k => serie.map((s, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(s[k]).toFixed(1)).join(" ");
   const area = `${linha("v")} L${x(dias - 1)} ${H - pb} L${x(0)} ${H - pb}Z`;
-  // faixas das campanhas e eventos do calendário
-  const its = itensNoPeriodo(ini, fim, i => ["Campanha","Evento","Talk","Feira"].includes(i.formato) && i.statusData !== "cancelada" && i.cat !== "Agenda externa").slice(0, 10);
-  let fila = [];
-  const faixas = its.map(i => { const a = i.ini < ini ? ini : i.ini, b = i.fim > fim ? fim : i.fim; const x1 = esq + dif(ini, a) * bw, x2 = esq + (dif(ini, b) + 1) * bw;
-    let lin = fila.findIndex(v => v < x1); if(lin === -1){ lin = fila.length; fila.push(0); } fila[lin] = x2 + 60; if(lin > 1) return "";
-    const cor = corCat(i.cat);
-    return `<rect x="${x1}" y="${pt}" width="${Math.max(x2 - x1, 3)}" height="${H - pb - pt}" fill="${cor}" opacity=".07"/><rect x="${x1}" y="${4 + lin * 14}" width="${Math.max(x2 - x1, 3)}" height="3" rx="1.5" fill="${cor}"/><text x="${x1 + 2}" y="${15 + lin * 14}" class="eixo" style="fill:${cor};font-weight:600">${esc(i.nome.length > 28 ? i.nome.slice(0, 27) + "…" : i.nome)}</text>`; }).join("");
+  const faixas = its.map(f => { const cor = corCat(f.i.cat), w = Math.max(f.x2 - f.x1, 3), yb = 4 + f.lin * ALT_LINHA;
+    return `<g><title>${esc(f.i.nome)}: ${fData(f.i.ini)}${chaveD(f.i.fim) !== chaveD(f.i.ini) ? " a " + fData(f.i.fim) : ""}</title><rect x="${f.x1}" y="${pt}" width="${w}" height="${H - pb - pt}" fill="${cor}" opacity=".07"/><rect x="${f.x1}" y="${yb}" width="${w}" height="3" rx="1.5" fill="${cor}"/>${f.rot ? `<text x="${f.x1 + 2}" y="${yb + 13}" class="eixo" style="fill:${cor};font-weight:600">${esc(f.rot)}</text>` : ""}</g>`; }).join("");
   const marcas = serie.map((s, k) => (k % Math.ceil(dias / 8) === 0) ? `<text class="eixo" x="${x(k)}" y="${H - 10}" text-anchor="middle">${fData(s.d)}</text>` : "").join("");
   const alvos = serie.map((s, k) => `<rect x="${esq + k * bw}" y="${pt}" width="${bw}" height="${H - pb - pt}" fill="transparent"><title>${cfg.dica ? cfg.dica(s) : `${fSem(s.d)}: ${fmtN(s.v)} ${cfg.v.nome}${cfg.a ? ` · ${fmtN(s.a)} ${cfg.a.nome}` : ""}`}</title></rect>`).join("");
   const id = "gbi" + (++_gid);
