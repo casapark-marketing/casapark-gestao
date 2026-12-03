@@ -1625,7 +1625,10 @@ function graficoDiario(linhas, ini, fim, cfg = CFG_IG){
   const dias = dif(ini, fim) + 1, bw = (W - esq) / dias;
   // faixas das campanhas e eventos do calendário: cada uma ganha uma linha no topo sem encostar na vizinha
   const LARG_LETRA = 6.6, ALT_LINHA = 16, MAX_LINHAS = 3;
-  const its = itensNoPeriodo(ini, fim, i => ["Campanha","Evento","Talk","Feira"].includes(i.formato) && i.statusData !== "cancelada" && i.cat !== "Agenda externa")
+  // só o que é do planejamento de marketing: campanhas e eventos das planilhas do calendário.
+  // compromissos que existem apenas no Google (férias, reuniões, almoços…) não entram, a não ser que sejam campanha.
+  const doPlanejamento = i => !String(i.id || "").startsWith("G-") || i.formato === "Campanha";
+  const its = itensNoPeriodo(ini, fim, i => ["Campanha","Evento","Talk","Feira"].includes(i.formato) && i.statusData !== "cancelada" && i.cat !== "Agenda externa" && doPlanejamento(i))
     .map(i => { const a = i.ini < ini ? ini : i.ini, b = i.fim > fim ? fim : i.fim; return {i, x1: esq + dif(ini, a) * bw, x2: esq + (dif(ini, b) + 1) * bw}; })
     .sort((p, q) => p.x1 - q.x1 || (q.x2 - q.x1) - (p.x2 - p.x1)).slice(0, 14);
   const livre = [];                                   // até onde cada linha já está ocupada (barra + nome)
@@ -1637,10 +1640,10 @@ function graficoDiario(linhas, ini, fim, cfg = CFG_IG){
     f.lin = lin; livre[lin] = Math.max(livre[lin], ocupa);
   });
   // o nome vai até o início da próxima faixa da mesma linha (ou até a borda do gráfico)
-  its.forEach(f => {
-    const prox = its.filter(g => g.lin === f.lin && g.x1 > f.x1).reduce((m, g) => Math.min(m, g.x1), W);
+  its.forEach((f, k) => {
+    const prox = its.slice(k + 1).filter(g => g.lin === f.lin).reduce((m, g) => Math.min(m, g.x1), W);
     const cabe = Math.floor((prox - f.x1 - 10) / LARG_LETRA);
-    f.rot = cabe < 3 ? "" : f.i.nome.length > cabe ? f.i.nome.slice(0, cabe - 1).trimEnd() + "…" : f.i.nome;
+    f.rot = cabe < 8 ? "" : f.i.nome.length > cabe ? f.i.nome.slice(0, cabe - 1).trimEnd() + "…" : f.i.nome;   // sem espaço para um nome legível: fica só a barra (o nome aparece ao passar o mouse)
   });
   const nLin = livre.length, pt = nLin ? 12 + nLin * ALT_LINHA : 14, H = 246 + pt;
   const mapa = Object.fromEntries(linhas.map(r => [chaveD(r.d), r]));
