@@ -1621,45 +1621,51 @@ function mensagemErro(e){
 const CFG_IG = {v: {k: "views", nome: "visualizações", cor: "#007AFF"}, a: {k: "reach", nome: "contas alcançadas", cor: "#AF52DE"}};
 function graficoDiario(linhas, ini, fim, cfg = CFG_IG){
   const fv = cfg.v.f || fmtK;
-  const W = 960, pb = 30, esq = 44;
+  const W = 960, pb = 30, pt = 14, HG = 270, esq = 44;          // HG: altura da área do gráfico (sem a faixa de eventos)
   const dias = dif(ini, fim) + 1, bw = (W - esq) / dias;
-  // faixas das campanhas e eventos do calendário: cada uma ganha uma linha no topo sem encostar na vizinha
-  const LARG_LETRA = 6.6, ALT_LINHA = 16, MAX_LINHAS = 3;
-  // só o que é do planejamento de marketing: campanhas e eventos das planilhas do calendário.
-  // compromissos que existem apenas no Google (férias, reuniões, almoços…) não entram, a não ser que sejam campanha.
+  // campanhas e eventos do planejamento de marketing (planilhas do calendário). Compromissos que existem só no Google
+  // (férias, reuniões, almoços…) não entram, a não ser que sejam campanha.
   const doPlanejamento = i => !String(i.id || "").startsWith("G-") || i.formato === "Campanha";
+  const LARG_LETRA = 6.4, ALT_LINHA = 24, ALT_PILULA = 18, MAX_LINHAS = 4;
   const its = itensNoPeriodo(ini, fim, i => ["Campanha","Evento","Talk","Feira"].includes(i.formato) && i.statusData !== "cancelada" && i.cat !== "Agenda externa" && doPlanejamento(i))
-    .map(i => { const a = i.ini < ini ? ini : i.ini, b = i.fim > fim ? fim : i.fim; return {i, x1: esq + dif(ini, a) * bw, x2: esq + (dif(ini, b) + 1) * bw}; })
-    .sort((p, q) => p.x1 - q.x1 || (q.x2 - q.x1) - (p.x2 - p.x1)).slice(0, 14);
-  const livre = [];                                   // até onde cada linha já está ocupada (barra + nome)
+    .map(i => { const a = i.ini < ini ? ini : i.ini, b = i.fim > fim ? fim : i.fim; const x1 = esq + dif(ini, a) * bw + 1, x2 = esq + (dif(ini, b) + 1) * bw - 1;
+      return {i, x1, x2: Math.max(x2, x1 + 6), tw: i.nome.length * LARG_LETRA}; })
+    .sort((p, q) => p.x1 - q.x1 || (q.x2 - q.x1) - (p.x2 - p.x1)).slice(0, 16);
+  // cada item vira uma "pílula" numa linha da faixa abaixo do gráfico; o nome vai dentro da pílula (se couber) ou logo depois dela
+  const livre = [];
   its.forEach(f => {
-    const ocupa = Math.max(f.x2, f.x1 + 4 + f.i.nome.length * LARG_LETRA) + 10;
+    f.dentro = f.x2 - f.x1 >= f.tw + 14;
+    const ocupa = (f.dentro ? f.x2 : f.x2 + 6 + f.tw) + 8;
     let lin = livre.findIndex(v => v <= f.x1);
     if(lin === -1 && livre.length < MAX_LINHAS){ lin = livre.length; livre.push(0); }
-    if(lin === -1) lin = livre.indexOf(Math.min(...livre));   // sem espaço: entra na linha que libera antes e o nome é encurtado
+    if(lin === -1) lin = livre.indexOf(Math.min(...livre));
     f.lin = lin; livre[lin] = Math.max(livre[lin], ocupa);
   });
-  // o nome vai até o início da próxima faixa da mesma linha (ou até a borda do gráfico)
   its.forEach((f, k) => {
-    const prox = its.slice(k + 1).filter(g => g.lin === f.lin).reduce((m, g) => Math.min(m, g.x1), W);
-    const cabe = Math.floor((prox - f.x1 - 10) / LARG_LETRA);
-    f.rot = cabe < 8 ? "" : f.i.nome.length > cabe ? f.i.nome.slice(0, cabe - 1).trimEnd() + "…" : f.i.nome;   // sem espaço para um nome legível: fica só a barra (o nome aparece ao passar o mouse)
+    if(f.dentro){ f.rot = f.i.nome; return; }
+    const prox = its.slice(k + 1).filter(g => g.lin === f.lin).reduce((m, g) => Math.min(m, g.x1), W + 10);
+    const cabe = Math.floor((prox - f.x2 - 12) / LARG_LETRA);
+    f.rot = cabe < 8 ? "" : f.i.nome.length > cabe ? f.i.nome.slice(0, cabe - 1).trimEnd() + "…" : f.i.nome;
   });
-  const nLin = livre.length, pt = nLin ? 12 + nLin * ALT_LINHA : 14, H = 246 + pt;
+  const nLin = livre.length, y0 = HG + 10, H = nLin ? y0 + 22 + nLin * ALT_LINHA : HG;
   const mapa = Object.fromEntries(linhas.map(r => [chaveD(r.d), r]));
   const serie = [...Array(dias)].map((_, k) => { const d = somar(ini, k), r = mapa[chaveD(d)] || {}; return {d, r, v: +r[cfg.v.k] || 0, a: cfg.a ? (+r[cfg.a.k] || 0) : 0}; });
   const mx = Math.max(10, ...serie.map(s => s.v)); const passo = Math.pow(10, Math.floor(Math.log10(mx))) * (mx / Math.pow(10, Math.floor(Math.log10(mx))) > 5 ? 2 : 1); const topo = Math.ceil(mx / passo) * passo;
-  const y = v => H - pb - (v / topo) * (H - pb - pt), x = k => esq + k * bw + bw / 2;
+  const y = v => HG - pb - (v / topo) * (HG - pb - pt), x = k => esq + k * bw + bw / 2;
   const grades = [...Array(Math.round(topo / passo) + 1)].map((_, i) => i * passo).map(v => `<line class="grade-l" x1="${esq}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="eixo" x="${esq - 8}" y="${y(v) + 4}" text-anchor="end">${fv(v)}</text>`).join("");
   const linha = k => serie.map((s, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(s[k]).toFixed(1)).join(" ");
-  const area = `${linha("v")} L${x(dias - 1)} ${H - pb} L${x(0)} ${H - pb}Z`;
-  const faixas = its.map(f => { const cor = corCat(f.i.cat), w = Math.max(f.x2 - f.x1, 3), yb = 4 + f.lin * ALT_LINHA;
-    return `<g><title>${esc(f.i.nome)}: ${fData(f.i.ini)}${chaveD(f.i.fim) !== chaveD(f.i.ini) ? " a " + fData(f.i.fim) : ""}</title><rect x="${f.x1}" y="${pt}" width="${w}" height="${H - pb - pt}" fill="${cor}" opacity=".07"/><rect x="${f.x1}" y="${yb}" width="${w}" height="3" rx="1.5" fill="${cor}"/>${f.rot ? `<text x="${f.x1 + 2}" y="${yb + 13}" class="eixo" style="fill:${cor};font-weight:600">${esc(f.rot)}</text>` : ""}</g>`; }).join("");
-  const marcas = serie.map((s, k) => (k % Math.ceil(dias / 8) === 0) ? `<text class="eixo" x="${x(k)}" y="${H - 10}" text-anchor="middle">${fData(s.d)}</text>` : "").join("");
-  const alvos = serie.map((s, k) => `<rect x="${esq + k * bw}" y="${pt}" width="${bw}" height="${H - pb - pt}" fill="transparent"><title>${cfg.dica ? cfg.dica(s) : `${fSem(s.d)}: ${fmtN(s.v)} ${cfg.v.nome}${cfg.a ? ` · ${fmtN(s.a)} ${cfg.a.nome}` : ""}`}</title></rect>`).join("");
+  const area = `${linha("v")} L${x(dias - 1)} ${HG - pb} L${x(0)} ${HG - pb}Z`;
+  // no gráfico, só um fundo bem leve nos dias de campanha; o restante fica na faixa de baixo
+  const fundos = its.filter(f => f.i.formato === "Campanha").map(f => `<rect x="${f.x1}" y="${pt}" width="${f.x2 - f.x1}" height="${HG - pb - pt}" fill="${corCat(f.i.cat)}" opacity=".05"/>`).join("");
+  const faixa = nLin ? `<line x1="${esq}" x2="${W}" y1="${y0}" y2="${y0}" stroke="var(--areia)"/><text class="eixo" x="${esq}" y="${y0 + 15}" style="font-weight:600">Campanhas e eventos do período</text>` + its.map(f => {
+    const cor = corCat(f.i.cat), yp = y0 + 22 + f.lin * ALT_LINHA, w = f.x2 - f.x1;
+    const periodo = fData(f.i.ini) + (chaveD(f.i.fim) !== chaveD(f.i.ini) ? " a " + fData(f.i.fim) : "");
+    return `<g><title>${esc(f.i.nome)} · ${periodo}</title><rect x="${f.x1}" y="${yp}" width="${w}" height="${ALT_PILULA}" rx="5" fill="${cor}" fill-opacity=".16"/><rect x="${f.x1}" y="${yp}" width="3" height="${ALT_PILULA}" rx="1.5" fill="${cor}"/>${f.rot ? `<text x="${f.dentro ? f.x1 + 8 : f.x2 + 6}" y="${yp + 13}" class="eixo" style="fill:${cor};font-weight:600;filter:brightness(.8)">${esc(f.rot)}</text>` : ""}</g>`; }).join("") : "";
+  const marcas = serie.map((s, k) => (k % Math.ceil(dias / 8) === 0) ? `<text class="eixo" x="${x(k)}" y="${HG - 10}" text-anchor="middle">${fData(s.d)}</text>` : "").join("");
+  const alvos = serie.map((s, k) => `<rect x="${esq + k * bw}" y="${pt}" width="${bw}" height="${HG - pb - pt}" fill="transparent"><title>${cfg.dica ? cfg.dica(s) : `${fSem(s.d)}: ${fmtN(s.v)} ${cfg.v.nome}${cfg.a ? ` · ${fmtN(s.a)} ${cfg.a.nome}` : ""}`}</title></rect>`).join("");
   const id = "gbi" + (++_gid);
   return `<svg class="svg-g" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cfg.v.nome)} por dia"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${cfg.v.cor}" stop-opacity=".28"/><stop offset="1" stop-color="${cfg.v.cor}" stop-opacity="0"/></linearGradient></defs>
-    ${grades}${faixas}<path class="area" d="${area}" fill="url(#${id})"/><path class="traco" pathLength="100" d="${linha("v")}" fill="none" stroke="${cfg.v.cor}" stroke-width="2.4" stroke-linejoin="round"/>${cfg.a ? `<path class="traco" pathLength="100" d="${linha("a")}" fill="none" stroke="${cfg.a.cor}" stroke-width="2" stroke-linejoin="round"/>` : ""}${marcas}${alvos}</svg>`;
+    ${grades}${fundos}<path class="area" d="${area}" fill="url(#${id})"/><path class="traco" pathLength="100" d="${linha("v")}" fill="none" stroke="${cfg.v.cor}" stroke-width="2.4" stroke-linejoin="round"/>${cfg.a ? `<path class="traco" pathLength="100" d="${linha("a")}" fill="none" stroke="${cfg.a.cor}" stroke-width="2" stroke-linejoin="round"/>` : ""}${marcas}${alvos}${faixa}</svg>`;
 }
 
 /* ---------- a aba ---------- */
@@ -1745,7 +1751,7 @@ function vBI(){
 
   // leituras
   const melhorDia = atual.slice().sort((a, b) => (+b.views || 0) - (+a.views || 0))[0];
-  const aGraf = melhorDia ? `O pico do período foi ${fSem(melhorDia.d)}, com ${fmtN(melhorDia.views)} visualizações. As faixas coloridas no topo são campanhas e eventos do calendário: compare o volume antes, durante e depois de cada um.` : "";
+  const aGraf = melhorDia ? `O pico do período foi ${fSem(melhorDia.d)}, com ${fmtN(melhorDia.views)} visualizações. Abaixo do gráfico estão as campanhas e os eventos do planejamento: compare o volume antes, durante e depois de cada um.` : "";
   const topF = fmts[0], aFmt = topF && fmts.length > 1 ? `${topF.f} tem o maior engajamento médio (${fmtP(topF.tx)} das contas alcançadas interagem), contra ${fmtP(fmts[fmts.length - 1].tx)} de ${fmts[fmts.length - 1].f.toLowerCase()}.` : (topF ? `Todos os posts do período são ${topF.f.toLowerCase()}.` : "");
   const aDH = melhor ? `Melhor combinação até aqui: ${["segunda","terça","quarta","quinta","sexta","sábado","domingo"][+melhor.k.split("-")[0]]} à ${faixasH[+melhor.k.split("-")[1]][0].toLowerCase()} (${fmtP(melhor.v)} de engajamento médio${melhor.n === 1 ? ", com só 1 post — ainda é uma pista, não uma regra" : ", em " + melhor.n + " posts"}).` : "";
   const aCruz = cruz.length ? `${esc(cruz[0].i.nome)} foi o tema que mais alcançou pessoas no período (${fmtK(cruz[0].alc)} em ${plural(cruz[0].ps.length, "post")}). Os posts são ligados pelo nome do item que aparece na legenda.` : "";
