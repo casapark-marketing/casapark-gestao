@@ -278,8 +278,17 @@
       [dt(12, 25), "Natal", "Feriado"],
     ].sort((x, y) => x[0].localeCompare(y[0]));
     const linhas = L.map(([d, nome, fmt], k) => [`F${ano}-${k + 1}`, dataBR(d), dataBR(d), "", nome, "Feriado", fmt, "", "anual", "calendário oficial", "", "confirmada", "", "", "", "", ""]);
-    linhas.push([`C${ano}-1`, dataBR(dt(1, 1)), dataBR(dt(6, 30)), "", "Ciclo de pontuação Prime – 1º semestre", "Casapark Prime", "Ciclo", "", "semestral", "1º semestre", "", "a confirmar", "", "", "", "", ""]);
-    linhas.push([`C${ano}-2`, dataBR(dt(7, 1)), dataBR(dt(12, 31)), "", "Ciclo de pontuação Prime – 2º semestre", "Casapark Prime", "Ciclo", "", "semestral", "2º semestre", "", "a confirmar", "", "", "", "", ""]);
+    // ciclo do Prime pela regra do Ciclo 5 (set/26 a ago/27): pontuação set–fev (1º semestre) e mar–ago (2º semestre),
+    // apuração no mês seguinte, janela de viagem de 3 a 6 meses depois. Ciclo N começa em setembro do ano 2021 + N.
+    const fimFev = a => dataBR(somaDias(`${a}-03-01`, -1)), est = "estimado pela regra do Ciclo 5; confirmar com a coordenação do Prime";
+    const cA = ano - 2022, cB = ano - 2021;   // ciclo que termina neste ano (2º semestre) e o que começa em setembro
+    const C = (id, ini, fim, nome, fmt, regra) => linhas.push([id, ini, fim, "", nome, "Casapark Prime", fmt, "", "semestral", regra, "", "a confirmar", "", "", "", "", est]);
+    C(`C${ano}-1`, dataBR(dt(3, 1)), dataBR(dt(8, 31)), `Ciclo ${cA} · pontuação do 2º semestre`, "Ciclo", "mar a ago");
+    C(`C${ano}-2`, dataBR(dt(9, 1)), fimFev(ano + 1), `Ciclo ${cB} · pontuação do 1º semestre`, "Ciclo", "set a fev");
+    C(`C${ano}-3`, dataBR(dt(3, 1)), dataBR(dt(3, 31)), `Ciclo ${cB - 1} · apuração do 1º semestre`, "Apuração", "mês seguinte à pontuação");
+    C(`C${ano}-4`, dataBR(dt(6, 1)), dataBR(dt(9, 30)), `Ciclo ${cB - 1} · janela das viagens do 1º semestre`, "Janela de viagem", "jun a set");
+    C(`C${ano}-5`, dataBR(dt(9, 1)), dataBR(dt(9, 30)), `Ciclo ${cA} · apuração do 2º semestre`, "Apuração", "mês seguinte à pontuação");
+    C(`C${ano}-6`, dataBR(dt(11, 1)), fimFev(ano + 1), `Ciclo ${cA} · janela das viagens do 2º semestre`, "Janela de viagem", "nov a fev");
     return linhas.map(l => l.map(campoCSV).join(";"));
   }
 
@@ -303,12 +312,19 @@
       L.slice(1).forEach(l => { const k = chave(l[ix("nome_original")]); if(k && !dic[k]) dic[k] = {item: l[ix("nome_padronizado")], formato: l[ix("formato")], categoria: l[ix("categoria")], campanha: l[ix("campanha")], fornecedor: l[ix("fornecedor")], lojas: l[ix("lojas")], acao: l[ix("acao")]}; });
     }
     const evs = eventos.map(ev => {
-      const t = ev.tags || {}, p = dic[chave(ev.titulo)], ln = limparNome(ev.titulo);
+      const t = ev.tags || {}, p = dic[chave(ev.titulo)];
+      // "[viagem prime]" no título do Google = viagem do Casapark Prime (ex.: "Buenos Aires [viagem prime]")
+      const viagemPrime = /\[\s*viagem\s+prime\s*\]/i.test(ev.titulo);
+      const ln = limparNome(String(ev.titulo).replace(/\s*\[\s*viagem\s+prime\s*\]\s*/ig, " ").trim());
       if(p && p.acao === "remover") return null;
-      const item = (p && p.item) || (ln.nome ? ln.nome[0].toUpperCase() + ln.nome.slice(1) : ev.titulo);
+      let item = (p && p.item) || (ln.nome ? ln.nome[0].toUpperCase() + ln.nome.slice(1) : ev.titulo);
+      if(viagemPrime && !(p && p.item)){
+        const destino = item.replace(/^viagem\s+/i, "").split(" ").map(w => w.length > 3 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w).join(" ");
+        item = "Viagem " + destino + " – Casapark Prime";
+      }
       return {...ev, t, item, hora: ev.hora || ln.hora,
-        cat: t.categoria || (p && p.categoria) || CAT_AGENDA[ev.agenda] || "Evento próprio",
-        fmt: t.formato || (p && p.formato) || formatoPorTitulo(ev.titulo) || FMT_AGENDA[ev.agenda] || "Evento",
+        cat: t.categoria || (p && p.categoria) || (viagemPrime ? "Casapark Prime" : "") || CAT_AGENDA[ev.agenda] || "Evento próprio",
+        fmt: t.formato || (p && p.formato) || (viagemPrime ? "Viagem" : "") || formatoPorTitulo(ev.titulo) || FMT_AGENDA[ev.agenda] || "Evento",
         campanha: t.campanha || (p && p.campanha) || "", fornecedor: t.fornecedor || (p && p.fornecedor) || "",
         lojas: t.lojas || (p && p.lojas) || "", resp: t.responsavel || "",
         w: [...new Set([...palavras(item), ...palavras(ev.titulo)])], usado: false};
@@ -323,7 +339,7 @@
       const iI = ix("Início"), iF = ix("Fim"), iH = ix("Hora"), iN = ix("Item"), iA = ix("Agenda"), iS = ix("Status da data"), iID = ix("ID"), iC = ix("Categoria"), iFo = ix("Formato");
       const manter = [cab];
       L.slice(1).forEach(l => {
-        if(l[iC] === "Feriado" || l[iFo] === "Ciclo"){ manter.push(l); return; }
+        if(l[iC] === "Feriado" || ["Ciclo","Apuração","Janela de viagem"].includes(l[iFo])){ manter.push(l); return; }
         const ini = isoDeBR(l[iI]), fim = isoDeBR(l[iF] || l[iI]), w = palavras(l[iN]);
         let ev = evs.find(e => !e.usado && e.t.idSistema && e.t.idSistema === l[iID]);
         if(!ev && w.length){

@@ -14,6 +14,7 @@ const MES_C = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov"
 const SEMANA = ["domingo","segunda","terça","quarta","quinta","sexta","sábado"];
 const SEM_C = ["dom","seg","ter","qua","qui","sex","sáb"];
 const FASES = ["60 dias","30 dias","15 dias","7 dias","Dia D","Pós-evento"];
+const FMT_CICLO = new Set(["Ciclo","Apuração","Janela de viagem"]);   // marcos longos do Prime: só aparecem na aba Prime e na visão Prime do calendário
 const FORMATOS_EVENTO = ["Evento","Talk","Feira","Viagem","Montagem"];
 const CATS = {
   "Campanha":                 {cor:"#FF9500"},
@@ -223,7 +224,7 @@ function montar(arquivos, fonte){
   tarefas.forEach(t => { if(respTar[t.idt] !== undefined) t.resp = respTar[t.idt]; });
   tarefas.forEach(t => {
     t.aberta = t.tipo !== "registro" && ["a fazer", "em andamento", "a verificar"].includes(t.status);
-    t.atrasada = t.aberta && t.prazo && t.prazo < HOJE && !(t.it && t.it.formato === "Ciclo" && t.status === "a verificar");
+    t.atrasada = t.aberta && t.prazo && t.prazo < HOJE && !(t.it && FMT_CICLO.has(t.it.formato) && t.status === "a verificar");
     t.dias = t.prazo ? dif(HOJE, t.prazo) : null;
   });
   itens.forEach(it => it.tarefas.sort((a, b) => (a.prazo || 0) - (b.prazo || 0)));
@@ -343,7 +344,7 @@ function acoesUrgentes(){
   const ab = abertas().filter(doResp);
   // 1. itens com tarefas vencidas, mais próximos primeiro
   const grupos = {};
-  ab.filter(t => t.atrasada && !(t.it && t.it.formato === "Ciclo")).forEach(t => { const k = t.it ? t.it.id : t.idt; (grupos[k] ||= []).push(t); });
+  ab.filter(t => t.atrasada && !(t.it && FMT_CICLO.has(t.it.formato))).forEach(t => { const k = t.it ? t.it.id : t.idt; (grupos[k] ||= []).push(t); });
   for(const k in grupos){
     const ts = grupos[k].sort((a, b) => a.prazo - b.prazo); const it = ts[0].it;
     if(!it){ ts.forEach(t => c.push({tipo:"fora", score: 980, txt:`A demanda <b>${esc(t.tarefa)}</b>, pedida por ${esc(t.solicitante || "alguém sem nome registrado")}, venceu ${quando(t.prazo)}.`, alvo: null})); continue; }
@@ -366,10 +367,10 @@ function acoesUrgentes(){
     c.push({tipo:"briefing", score: 960 - dif(HOJE, br.ini), alvo: br.id, txt: `O <b>${esc(br.nome.toLowerCase())}</b> vence ${quando(br.ini)}${aviso ? " e " + aviso : ""}.`});
   }
   // 4. datas a confirmar nos próximos 30 dias
-  const ac = itensNoPeriodo(HOJE, somar(HOJE, 30), i => i.statusData === "a confirmar" && i.ini >= HOJE && i.formato !== "Ciclo");
+  const ac = itensNoPeriodo(HOJE, somar(HOJE, 30), i => i.statusData === "a confirmar" && i.ini >= HOJE && !FMT_CICLO.has(i.formato));
   ac.slice(0, 3).forEach(i => c.push({tipo:"confirmar", score: 900 - dif(HOJE, i.ini) * 4, alvo: i.id, txt: `Confirmar a data de <b>${esc(i.nome)}</b> (${fSem(i.ini)}): faltam ${plural(dif(HOJE, i.ini), "dia")} e o item ainda está como “a confirmar”.`}));
   // 5. itens dos próximos 14 dias sem responsável
-  const sr = itensNoPeriodo(HOJE, somar(HOJE, 14), i => i.formato !== "Ciclo" && i.tarefas.some(t => t.aberta && !t.resp));
+  const sr = itensNoPeriodo(HOJE, somar(HOJE, 14), i => !FMT_CICLO.has(i.formato) && i.tarefas.some(t => t.aberta && !t.resp));
   if(sr.length && S.pessoa === "todos") c.push({tipo:"resp", score: 880, alvo: sr[0].id, txt: `${plural(sr.length, "item", "itens")} dos próximos 14 dias ${sr.length === 1 ? "está" : "estão"} sem responsável: ${sr.slice(0, 3).map(i => esc(i.nome)).join(", ")}${sr.length > 3 ? "…" : ""}. Defina quem cuida de cada um no calendário.`});
   c.sort((a, b) => b.score - a.score);
   const escolhidas = [], porTipo = {};
@@ -397,7 +398,7 @@ function vGeral(){
   const venc = ab.filter(t => t.atrasada).sort((a, b) => ordemItem(a) - ordemItem(b) || a.prazo - b.prazo);
   const hoje = ab.filter(t => t.dias === 0);
   const semana = ab.filter(t => t.dias > 0 && t.dias <= 7).sort((a, b) => a.prazo - b.prazo);
-  const ac30 = itensNoPeriodo(HOJE, somar(HOJE, 30), i => i.statusData === "a confirmar" && i.ini >= HOJE && i.formato !== "Ciclo");
+  const ac30 = itensNoPeriodo(HOJE, somar(HOJE, 30), i => i.statusData === "a confirmar" && i.ini >= HOJE && !FMT_CICLO.has(i.formato));
   const pessoas = [...new Set([...M.equipe, ...M.tarefas.map(t => t.resp).filter(Boolean).sort()])];
 
   const grupo = (titulo, lista, chave, limite = 6) => {
@@ -417,7 +418,7 @@ function vGeral(){
 
   // faixa de 14 dias
   const dias = [...Array(14)].map((_, i) => somar(HOJE, i));
-  const it14 = itensNoPeriodo(HOJE, somar(HOJE, 13), i => i.formato !== "Ciclo");
+  const it14 = itensNoPeriodo(HOJE, somar(HOJE, 13), i => !FMT_CICLO.has(i.formato));
   const faixa = dias.map(d => {
     const doDia = it14.filter(i => i.ini <= d && i.fim >= d && (+i.ini === +d || +d === +HOJE || d.getDay() === 1 || dif(i.ini, i.fim) < 7));
     const f = M.feriados[chaveD(d)];
@@ -516,11 +517,11 @@ function tipoAnalitico(i, t){
     case "natal": return i.campanha === "Natal";
     case "fixo": return ehEvento(i) && i.cat !== "Campanha" && ehFixo(i);
     case "pontual": return ehEvento(i) && i.cat !== "Campanha" && !ehFixo(i);
-    case "prime": return i.cat === "Casapark Prime" && ["Fechamento","Ciclo","Viagem","Evento"].includes(i.formato);
+    case "prime": return i.cat === "Casapark Prime" && ["Fechamento","Ciclo","Apuração","Janela de viagem","Viagem","Evento"].includes(i.formato);
   }
   return true;
 }
-function itensCal(a, b){ return itensNoPeriodo(a, b, i => S.cal.cats.has(i.cat) && tipoAnalitico(i, S.cal.tipo) && (i.formato !== "Ciclo" || S.cal.tipo === "prime")); }
+function itensCal(a, b){ return itensNoPeriodo(a, b, i => S.cal.cats.has(i.cat) && tipoAnalitico(i, S.cal.tipo) && (!FMT_CICLO.has(i.formato) || S.cal.tipo === "prime")); }
 
 function vCalendario(){
   const ano = S.cal.ano;
@@ -866,21 +867,56 @@ function vRedes(){
 /* =====================================================================
    CASAPARK PRIME
    ===================================================================== */
+// Ciclo de pontuação vigente do Casapark Prime (fonte: material "Como funciona o Ciclo 5", Comunicação e marketing).
+// Quando sair o ciclo seguinte, atualize este bloco e as linhas de ciclo das planilhas do calendário.
+const CICLO_PRIME = {
+  nome: "Ciclo 5", periodo: "set/26 a ago/27",
+  semestres: [
+    {nome: "1º semestre", pont: "set/26 a fev/27", apur: "mar/27", janela: "jun a set/27", cor: "#A9873A", texto: "#fff"},
+    {nome: "2º semestre", pont: "mar a ago/27", apur: "set/27", janela: "nov/27 a fev/28", cor: "#1C1C1E", texto: "#fff"},
+  ],
+  viagens: [{nome: "Viagem Ouro", pontos: "2.500"}, {nome: "Viagem Prata", pontos: "2.000"}],
+  lojas: 7,
+  regra: "Nos dois semestres, todos os profissionais que baterem a meta viajam. Quem ganhar no 1º semestre pode ganhar de novo no 2º. A viagem acontece de 3 a 6 meses depois do fim da pontuação, e as datas exatas saem com a contratação de cada destino.",
+};
+function cartaoCicloPrime(){
+  const c = CICLO_PRIME;
+  const cards = c.semestres.flatMap(sm => c.viagens.map((v, k) => {
+    const prata = k === 1, fundo = prata ? (sm.cor === "#A9873A" ? "#8E8E93" : "#1C1C1E") : sm.cor;
+    return `<div style="border:1px solid ${fundo};border-radius:12px;overflow:hidden;background:var(--fundo-cartao,#fff)">
+      <div style="background:${fundo};color:#fff;padding:10px 14px"><div class="peq" style="opacity:.85">${esc(sm.nome)}</div><b style="font-size:17px">${esc(v.nome)}</b></div>
+      <div style="padding:12px 14px"><b style="font-size:20px">${esc(v.pontos)} pontos</b><div style="color:#D0312D;font-weight:600;margin:2px 0 8px">+ ${c.lojas} lojas pontuadas</div>
+      <div class="peq sec" style="line-height:1.6">Pontuação ${esc(sm.pont)}<br>Apuração ${esc(sm.apur)}<br>Janela de viagem ${esc(sm.janela)}</div></div></div>`; })).join("");
+  return `<section class="cartao c12"><div class="cab"><h2>${esc(c.nome)} · critérios das viagens</h2><span class="peq sec">Pontuação de ${esc(c.periodo)}</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">${cards}</div>${alerta(c.regra)}</section>`;
+}
+
 function vPrime(){
   const ano = S.prime.ano;
   const ini = new Date(ano, 0, 1), fim = new Date(ano, 11, 31);
   const its = itensNoPeriodo(ini, fim, i => i.cat === "Casapark Prime");
   const ciclos = its.filter(i => i.formato === "Ciclo");
+  const apuracoes = its.filter(i => i.formato === "Apuração");
+  const janelas = its.filter(i => i.formato === "Janela de viagem");
+  const recorte = i => ({a: i.ini < ini ? ini : i.ini, b: i.fim > fim ? fim : i.fim});
   const fech = its.filter(i => i.formato === "Fechamento" && i.ini.getFullYear() === ano);
   const viagens = its.filter(i => i.formato === "Viagem" && i.ini.getFullYear() === ano);
-  const outros = its.filter(i => !["Ciclo","Fechamento","Viagem","Reunião"].includes(i.formato) && i.ini.getFullYear() === ano);
+  const outros = its.filter(i => !["Ciclo","Apuração","Janela de viagem","Fechamento","Viagem","Reunião"].includes(i.formato) && i.ini.getFullYear() === ano);
   const pos = d => (100 * dif(ini, d) / 365).toFixed(2) + "%";
   const larg = (a, b) => Math.max(100 * (dif(a, b) + 1) / 365, .6).toFixed(2) + "%";
-  const lt = `<div class="linha-tempo">${[...Array(12)].map((_, m) => `<div class="lt-mes" style="left:${pos(new Date(ano, m, 1))}">${MES_C[m]}</div>`).join("")}
-    ${ciclos.map(c => `<div class="lt-faixa" style="top:24px;left:${pos(c.ini < ini ? ini : c.ini)};width:${larg(c.ini < ini ? ini : c.ini, c.fim > fim ? fim : c.fim)}" title="${esc(c.nome)} · ${esc(c.statusData)}">${esc(c.nome.replace("Ciclo de pontuação Prime – ", "Ciclo "))}${c.statusData === "a confirmar" ? " · a confirmar" : ""}</div>`).join("")}
-    ${fech.map(f => `<button class="lt-marco" style="top:60px;left:${pos(f.ini)}" data-item="${esc(f.id)}" title="Fechamento ${fSem(f.ini)}" aria-label="Fechamento ${fSem(f.ini)}"></button>`).join("")}
-    <span class="peq sec" style="position:absolute;top:92px;left:0">Fechamentos mensais</span>
-    ${viagens.map(v => `<button class="lt-viagem" style="top:120px;left:${pos(v.ini)}" data-item="${esc(v.id)}" title="${esc(v.nome)}">${esc(v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""))}</button>`).join("")}</div>`;
+  const faixa = (i, top, cor, rot) => { const {a, b} = recorte(i); return `<div class="lt-faixa" style="top:${top}px;left:${pos(a)};width:${larg(a, b)};border-left-color:${cor};background:${rgba(cor, .14)}" title="${esc(i.nome)} · ${fPeriodo(i.ini, i.fim)} · ${esc(i.statusData)}">${esc(rot)}${i.statusData === "a confirmar" ? " · a confirmar" : ""}</div>`; };
+  const rotRow = (top, t) => `<span class="peq sec" style="position:absolute;top:${top}px;right:4px;background:var(--fundo-cartao,#fff);padding:0 4px">${t}</span>`;
+  const lt = `<div class="linha-tempo" style="height:212px">${[...Array(12)].map((_, m) => `<div class="lt-mes" style="left:${pos(new Date(ano, m, 1))}">${MES_C[m]}</div>`).join("")}
+    ${ciclos.map(c => faixa(c, 24, "#A9873A", c.nome.replace("Ciclo de pontuação Prime – ", "Ciclo "))).join("")}
+    ${apuracoes.map(c => faixa(c, 54, "#8E8E93", c.nome.replace(/^Ciclo \d+ · /, ""))).join("")}
+    ${janelas.map(c => faixa(c, 84, "#D0312D", c.nome.replace(/^Ciclo \d+ · /, ""))).join("")}
+    ${fech.map(f => `<button class="lt-marco" style="top:122px;left:${pos(f.ini)}" data-item="${esc(f.id)}" title="Fechamento ${fSem(f.ini)}" aria-label="Fechamento ${fSem(f.ini)}"></button>`).join("")}
+    <span class="peq sec" style="position:absolute;top:140px;left:0">Fechamentos mensais</span>
+    ${viagens.map(v => `<button class="lt-viagem" style="top:170px;left:${pos(v.ini)}" data-item="${esc(v.id)}" title="${esc(v.nome)} · ${fPeriodo(v.ini, v.fim)}">${esc(v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""))}</button>`).join("")}</div>
+    <div class="peq sec" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#A9873A;margin-right:5px"></i>Pontuação</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#8E8E93;margin-right:5px"></i>Apuração</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#D0312D;margin-right:5px"></i>Janela das viagens (Ouro e Prata)</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#FF9500;margin-right:5px"></i>Viagens marcadas</span></div>`;
+  // em qual janela cada viagem cai
+  const todasJanelas = M.itens.filter(i => i.cat === "Casapark Prime" && i.formato === "Janela de viagem");
+  const janelaDe = v => todasJanelas.find(j => v.ini >= j.ini && v.ini <= j.fim);
   const linhasF = fech.map(f => {
     const esperado = proximoUtil(new Date(ano, f.ini.getMonth(), 5));
     const ok = +esperado === +f.ini;
@@ -889,22 +925,27 @@ function vPrime(){
   }).join("");
   const proxF = fech.find(f => f.ini >= HOJE);
   const conflitoViagem = viagens.map(v => ({v, f: fech.find(f => f.ini >= v.ini && f.ini <= v.fim)})).filter(x => x.f);
-  const cicloAtual = ciclos.find(c => c.ini <= HOJE && c.fim >= HOJE);
+  const cicloAtual = M.itens.find(c => c.cat === "Casapark Prime" && c.formato === "Ciclo" && c.ini <= HOJE && c.fim >= HOJE);
+  const proxMarco = M.itens.filter(i => i.cat === "Casapark Prime" && ["Apuração","Janela de viagem"].includes(i.formato) && i.ini > HOJE).sort((a, b) => a.ini - b.ini)[0];
+  const foraJanela = viagens.filter(v => v.ini >= HOJE && todasJanelas.length && !janelaDe(v));
   const aPrime = [
-    cicloAtual ? `Estamos no ${cicloAtual.nome.replace("Ciclo de pontuação Prime – ", "")} do ciclo, que fecha ${quando(cicloAtual.fim)}.` : "",
+    cicloAtual ? `Agora: ${cicloAtual.nome.replace("Ciclo de pontuação Prime – ", "ciclo ")}, até ${fData(cicloAtual.fim)} (fecha ${quando(cicloAtual.fim)}).` : "",
+    proxMarco ? `Próximo marco: ${proxMarco.nome.replace(/^Ciclo \d+ · /, "")}, ${fPeriodo(proxMarco.ini, proxMarco.fim)}.` : "",
+    foraJanela.length ? `${foraJanela.map(v => v.nome.replace(" – Casapark Prime", "")).join(", ")} ${foraJanela.length === 1 ? "está" : "estão"} fora das janelas de viagem do ciclo: confira a data ou a qual ciclo pertence.` : "",
     proxF ? `Próximo fechamento: ${fSem(proxF.ini)}.` : "",
     conflitoViagem.length ? `${conflitoViagem.map(x => "O fechamento de " + fData(x.f.ini) + " cai durante a " + x.v.nome.replace(" – Casapark Prime", "")).join("; ")}: alguém precisa ficar responsável por ele em Brasília.` : "",
-    ciclos.some(c => c.statusData === "a confirmar") ? "As datas do ciclo semestral são uma regra assumida (jan–jun e jul–dez) e precisam ser confirmadas." : "",
+    ciclos.some(c => c.statusData === "a confirmar") ? "Os períodos marcados como “a confirmar” são estimativas pela regra do Ciclo 5 (pontuação set–fev e mar–ago)." : "",
   ].filter(Boolean).join(" ");
   const anos = M.anos.filter(a => a >= 2026);
   return `<div class="vista"><div class="filtros"><div class="segmentado" role="group" aria-label="Ano">${anos.map(a => `<button data-prime-ano="${a}" aria-pressed="${a === ano}">${a}</button>`).join("")}</div></div>
     <div class="grade">
-      <section class="cartao c12"><div class="cab"><h2>Ciclo de ${ano}</h2><span class="peq sec">Semestres de pontuação, fechamentos e viagens</span></div>${lt}${alerta(aPrime)}</section>
+      <section class="cartao c12"><div class="cab"><h2>Ciclo de ${ano}</h2><span class="peq sec">Pontuação, apuração, janelas de viagem, fechamentos e viagens</span></div>${lt}${alerta(aPrime)}</section>
+      ${cartaoCicloPrime()}
       <section class="cartao c7"><div class="cab"><h2>Fechamentos mensais</h2><span class="peq sec">Regra: dia 5 ou próximo dia útil</span></div>
         <div class="rolar"><table><thead><tr><th>Mês</th><th>Data</th><th>Regra</th><th>Data</th><th>Tarefas</th></tr></thead><tbody>${linhasF}</tbody></table></div>
         ${alerta(fech.filter(f => +proximoUtil(new Date(ano, f.ini.getMonth(), 5)) !== +f.ini).length ? `${plural(fech.filter(f => +proximoUtil(new Date(ano, f.ini.getMonth(), 5)) !== +f.ini).length, "fechamento saiu", "fechamentos saíram")} da regra do dia 5.` : "Todos os fechamentos seguem a regra do dia 5.")}</section>
       <section class="cartao c5"><div class="cab"><h2>Viagens</h2></div>
-        ${viagens.length ? `<ul class="lista-t">${viagens.map(v => { const p = progresso(v); return `<li style="grid-template-columns:minmax(0,1fr) 120px"><div><button class="link-item t-nome" data-item="${esc(v.id)}">${esc(v.nome.replace(" – Casapark Prime", ""))}</button><div class="t-meta">${fPeriodo(v.ini, v.fim)} · ${v.ini > HOJE ? quando(v.ini) : "realizada"}${p.atrasadas ? ` · <span class="atraso">${p.atrasadas} vencida(s)</span>` : ""}</div></div>${barraProg(p)}</li>`; }).join("")}</ul>` : `<p class="vazio">Nenhuma viagem no calendário.</p>`}
+        ${viagens.length ? `<ul class="lista-t">${viagens.map(v => { const p = progresso(v); return `<li style="grid-template-columns:minmax(0,1fr) 120px"><div><button class="link-item t-nome" data-item="${esc(v.id)}">${esc(v.nome.replace(" – Casapark Prime", ""))}</button><div class="t-meta">${fPeriodo(v.ini, v.fim)} · ${v.ini > HOJE ? quando(v.ini) : "realizada"}${janelaDe(v) ? " · " + esc(janelaDe(v).nome.replace(/^Ciclo (\d+) · janela das viagens do /, "Ciclo $1, ")) : ""}${p.atrasadas ? ` · <span class="atraso">${p.atrasadas} vencida(s)</span>` : ""}</div></div>${barraProg(p)}</li>`; }).join("")}</ul>` : `<p class="vazio">Nenhuma viagem no calendário.</p>`}
         ${alerta(viagens.filter(v => v.ini > HOJE)[0] ? (() => { const v = viagens.filter(v => v.ini > HOJE)[0]; const t = v.tarefas.find(t => t.aberta); return `A próxima viagem é ${esc(v.nome.replace(" – Casapark Prime", ""))}, ${quando(v.ini)}.${t ? " Próxima tarefa: “" + esc(t.tarefa) + "” (" + fSem(t.prazo) + ")." : ""}`; })() : "")}</section>
       <section class="cartao c12"><div class="cab"><h2>Outros marcos do Prime</h2></div>
         ${outros.length ? `<div class="rolar"><table><thead><tr><th>Data</th><th>Marco</th><th>Status da data</th><th>Checklist</th></tr></thead><tbody>${outros.map(o => `<tr class="clicavel" data-item="${esc(o.id)}"><td class="tab">${fPeriodo(o.ini, o.fim)}</td><td>${esc(o.nome)}</td><td>${pillData(o)}</td><td style="width:180px">${barraProg(progresso(o))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="vazio">Nada mais no calendário.</p>`}</section>
@@ -1211,7 +1252,7 @@ function vPainel(){
   const doAno = ts.filter(t => t.prazo && t.prazo.getFullYear() === ano);
   const feitasAno = doAno.filter(t => t.status === "concluída").length;
   const pctAno = doAno.length ? Math.round(100 * feitasAno / doAno.length) : 0;
-  const its30 = itensNoPeriodo(HOJE, somar(HOJE, 30), i => i.formato !== "Ciclo" && i.ini >= HOJE);
+  const its30 = itensNoPeriodo(HOJE, somar(HOJE, 30), i => !FMT_CICLO.has(i.formato) && i.ini >= HOJE);
   const conf30 = its30.filter(i => i.statusData === "a confirmar").length;
   const hr = new Date().getHours(); const saud = hr < 12 ? "Bom dia" : hr < 18 ? "Boa tarde" : "Boa noite";
   const pessoas = [...new Set([...M.equipe, ...M.tarefas.map(t => t.resp).filter(Boolean).sort()])];
@@ -1231,7 +1272,7 @@ function vPainel(){
     {l:"Tarefas abertas", v:ab.length, s:`${plural(sem7, "vence", "vencem")} em 7 dias`, ic:"i-check", cor:"#007AFF", vals: janelaSem(-6, 9).map(s => ab.filter(t => naSem(t, s)).length), alvo:"kanban"},
     {l:"Vencidas", v:venc.length, s: ab.length ? `${Math.round(100 * venc.length / ab.length)}% das abertas` : "nenhuma aberta", ic:"i-alerta", cor:"#FF3B30", vals: passadas.map(s => venc.filter(t => naSem(t, s)).length), alvo:"geral"},
     {l:"Concluídas em " + ano, v:feitasAno, s:`${pctAno}% das tarefas do ano`, ic:"i-trofeu", cor:"#34C759", vals: passadas.map(s => ts.filter(t => t.status === "concluída" && naSem(t, s)).length), alvo:"kanban"},
-    {l:"Itens em 30 dias", v:its30.length, s: conf30 ? `${conf30} com data a confirmar` : "todas as datas confirmadas", ic:"i-cal", cor:"#AF52DE", vals: futuras.map(s => M.itens.filter(i => i.cat !== "Feriado" && i.formato !== "Ciclo" && i.ini >= s.a && i.ini <= s.b).length), alvo:"timeline"},
+    {l:"Itens em 30 dias", v:its30.length, s: conf30 ? `${conf30} com data a confirmar` : "todas as datas confirmadas", ic:"i-cal", cor:"#AF52DE", vals: futuras.map(s => M.itens.filter(i => i.cat !== "Feriado" && !FMT_CICLO.has(i.formato) && i.ini >= s.a && i.ini <= s.b).length), alvo:"timeline"},
   ];
   const kpiHtml = kpis.map(k => `<section class="cartao kpi c3" style="--c:${k.cor}"><div class="kpi-cab"><span class="kpi-ico">${icone(k.ic, "p")}</span><span class="rotulo">${esc(k.l)}</span><button class="btn texto peq" style="margin-left:auto;padding:4px" data-aba="${k.alvo}" aria-label="Abrir">${icone("i-dir", "p")}</button></div>
     <div class="num contar" data-v="${k.v}">${k.v}</div><div class="peq sec">${k.s}</div>${spark(k.vals, k.cor)}</section>`).join("");
@@ -1351,7 +1392,7 @@ function vTimeline(){
   const fim = new Date(ini.getFullYear(), ini.getMonth() + m, 0);
   const tot = dif(ini, fim) + 1;
   const pos = d => Math.max(0, Math.min(100, 100 * dif(ini, d) / tot));
-  const its = itensNoPeriodo(ini, fim, i => S.cal.cats.has(i.cat) && i.statusData !== "cancelada" && (S.tl.rot ? i.formato !== "Ciclo" : GRANDES.includes(i.formato)));
+  const its = itensNoPeriodo(ini, fim, i => S.cal.cats.has(i.cat) && i.statusData !== "cancelada" && (S.tl.rot ? !FMT_CICLO.has(i.formato) : GRANDES.includes(i.formato)));
   const grupos = Object.keys(CATS).map(c => ({c, its: its.filter(i => i.cat === c).sort((a, b) => a.ini - b.ini)})).filter(g => g.its.length);
   const meses = [...Array(m)].map((_, k) => { const d = new Date(ini.getFullYear(), ini.getMonth() + k, 1); return {d, l: pos(d), w: 100 * new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() / tot}; });
   const hojeP = HOJE >= ini && HOJE <= fim ? pos(HOJE) + 50 / tot : null;
@@ -1398,7 +1439,7 @@ function filtrarCmdk(q){
   ABAS.forEach(a => { if(bate(a.nome + " " + a.sub)) r.push({g:"Ir para", t:a.nome, s:a.sub, ic:a.ico, f:() => irPara(a.id)}); });
   [{t:"Registrar demanda fora do radar", ic:"i-mais", f:() => formDemanda()}, {t:"Alternar tema claro / escuro", ic:"i-lua", f:() => alternarTema()}, {t:"Exportar base_gestao.csv", ic:"i-download", f:() => exportar()}, {t:"Imprimir esta tela", ic:"i-printer", f:() => window.print()}]
     .forEach(a => { if(bate(a.t)) r.push({g:"Ações", ...a}); });
-  if(!n) M.itens.filter(i => i.cat !== "Feriado" && i.formato !== "Ciclo" && i.ini >= HOJE).slice(0, 5).forEach(i => r.push({g:"Em breve", t:i.nome, s:fPeriodo(i.ini, i.fim) + " · " + quando(i.ini), cor:corCat(i.cat), f:() => abrirItem(i.id)}));
+  if(!n) M.itens.filter(i => i.cat !== "Feriado" && !FMT_CICLO.has(i.formato) && i.ini >= HOJE).slice(0, 5).forEach(i => r.push({g:"Em breve", t:i.nome, s:fPeriodo(i.ini, i.fim) + " · " + quando(i.ini), cor:corCat(i.cat), f:() => abrirItem(i.id)}));
   CMD.lista = r; CMD.sel = 0; desenharCmdk();
 }
 function desenharCmdk(){
