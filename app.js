@@ -879,8 +879,16 @@ const CICLO_PRIME = {
   lojas: 7,
   regra: "Nos dois semestres, todos os profissionais que baterem a meta viajam. Quem ganhar no 1º semestre pode ganhar de novo no 2º. A viagem acontece de 3 a 6 meses depois do fim da pontuação, e as datas exatas saem com a contratação de cada destino.",
 };
+// a viagem pertence ao semestre cuja apuração veio antes dela (no máximo 12 meses antes): ex. "Ciclo 5 · 1º semestre"
+function semestreViagemPrime(v){
+  const ap = M.itens.filter(i => i.cat === "Casapark Prime" && i.formato === "Apuração" && i.ini <= v.ini && dif(i.ini, v.ini) <= 365).sort((a, b) => b.ini - a.ini)[0];
+  return ap ? ap.nome.replace(/ · apuração do /, " · ") : "";
+}
 function cartaoCicloPrime(){
   const c = CICLO_PRIME;
+  const viagensCiclo = M.itens.filter(i => i.cat === "Casapark Prime" && i.formato === "Viagem" && i.statusData !== "cancelada" && semestreViagemPrime(i).startsWith(c.nome + " · ")).sort((a, b) => a.ini - b.ini);
+  const marcadas = c.semestres.map(sm => { const vs = viagensCiclo.filter(v => semestreViagemPrime(v) === c.nome + " · " + sm.nome);
+    return `<li><span class="rotulo" style="min-width:96px;display:inline-block">${esc(sm.nome)}</span>${vs.length ? vs.map(v => `<button class="link-item" data-item="${esc(v.id)}">${esc(v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""))}</button> <span class="peq sec">${fPeriodo(v.ini, v.fim)}${v.statusData === "a confirmar" ? " · a confirmar" : ""}</span>`).join(" · ") : `<span class="peq sec">nenhuma viagem marcada ainda</span>`}</li>`; }).join("");
   const cards = c.semestres.flatMap(sm => c.viagens.map((v, k) => {
     const prata = k === 1, fundo = prata ? (sm.cor === "#A9873A" ? "#8E8E93" : "#1C1C1E") : sm.cor;
     return `<div style="border:1px solid ${fundo};border-radius:12px;overflow:hidden;background:var(--fundo-cartao,#fff)">
@@ -888,7 +896,9 @@ function cartaoCicloPrime(){
       <div style="padding:12px 14px"><b style="font-size:20px">${esc(v.pontos)} pontos</b><div style="color:#D0312D;font-weight:600;margin:2px 0 8px">+ ${c.lojas} lojas pontuadas</div>
       <div class="peq sec" style="line-height:1.6">Pontuação ${esc(sm.pont)}<br>Apuração ${esc(sm.apur)}<br>Janela de viagem ${esc(sm.janela)}</div></div></div>`; })).join("");
   return `<section class="cartao c12"><div class="cab"><h2>${esc(c.nome)} · critérios das viagens</h2><span class="peq sec">Pontuação de ${esc(c.periodo)}</span></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">${cards}</div>${alerta(c.regra)}</section>`;
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px">${cards}</div>
+    <h3 style="margin:18px 0 8px;font-size:15px">Viagens marcadas no ${esc(c.nome)}</h3><ul style="list-style:none;margin:0;padding:0;display:grid;gap:8px">${marcadas}</ul>
+    ${alerta(c.regra)}</section>`;
 }
 
 function vPrime(){
@@ -917,8 +927,7 @@ function vPrime(){
       return `<button class="lt-viagem" style="top:${162 + (l % 2) * 28}px;left:${pos(v.ini)}" data-item="${esc(v.id)}" title="${esc(v.nome)} · ${fPeriodo(v.ini, v.fim)}">${esc(rot)}</button>`; }).join(""); })()}</div>
     <div class="peq sec" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#A9873A;margin-right:5px"></i>Pontuação</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#8E8E93;margin-right:5px"></i>Apuração</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#D0312D;margin-right:5px"></i>Janela das viagens (Ouro e Prata)</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#FF9500;margin-right:5px"></i>Viagens marcadas</span></div>`;
   // em qual janela cada viagem cai
-  const todasJanelas = M.itens.filter(i => i.cat === "Casapark Prime" && i.formato === "Janela de viagem");
-  const janelaDe = v => todasJanelas.find(j => v.ini >= j.ini && v.ini <= j.fim);
+  const semestreDe = semestreViagemPrime;
   const linhasF = fech.map(f => {
     const esperado = proximoUtil(new Date(ano, f.ini.getMonth(), 5));
     const ok = +esperado === +f.ini;
@@ -929,11 +938,11 @@ function vPrime(){
   const conflitoViagem = viagens.map(v => ({v, f: fech.find(f => f.ini >= v.ini && f.ini <= v.fim)})).filter(x => x.f);
   const cicloAtual = M.itens.find(c => c.cat === "Casapark Prime" && c.formato === "Ciclo" && c.ini <= HOJE && c.fim >= HOJE);
   const proxMarco = M.itens.filter(i => i.cat === "Casapark Prime" && ["Apuração","Janela de viagem"].includes(i.formato) && i.ini > HOJE).sort((a, b) => a.ini - b.ini)[0];
-  const foraJanela = viagens.filter(v => v.ini >= HOJE && todasJanelas.length && !janelaDe(v));
+  const semSem = viagens.filter(v => v.ini >= HOJE && !semestreDe(v));
   const aPrime = [
     cicloAtual ? `Agora: ${cicloAtual.nome.replace("Ciclo de pontuação Prime – ", "ciclo ")}, que fecha ${quando(cicloAtual.fim)}.` : "",
     proxMarco ? `Próximo marco: ${proxMarco.nome.replace(/^Ciclo \d+ · /, "")}, ${fPeriodo(proxMarco.ini, proxMarco.fim)}.` : "",
-    foraJanela.length ? `${foraJanela.map(v => v.nome.replace(" – Casapark Prime", "")).join(", ")} ${foraJanela.length === 1 ? "está" : "estão"} fora das janelas de viagem do ciclo: confira a data ou a qual ciclo pertence.` : "",
+    semSem.length ? `${semSem.map(v => v.nome.replace(" – Casapark Prime", "")).join(", ")} ainda não ${semSem.length === 1 ? "está ligada" : "estão ligadas"} a um semestre do ciclo.` : "",
     proxF ? `Próximo fechamento: ${fSem(proxF.ini)}.` : "",
     conflitoViagem.length ? `${conflitoViagem.map(x => "O fechamento de " + fData(x.f.ini) + " cai durante a " + x.v.nome.replace(" – Casapark Prime", "")).join("; ")}: alguém precisa ficar responsável por ele em Brasília.` : "",
     ciclos.some(c => c.statusData === "a confirmar") ? "Os períodos marcados como “a confirmar” são estimativas pela regra do Ciclo 5 (pontuação set–fev e mar–ago)." : "",
@@ -947,7 +956,7 @@ function vPrime(){
         <div class="rolar"><table><thead><tr><th>Mês</th><th>Data</th><th>Regra</th><th>Data</th><th>Tarefas</th></tr></thead><tbody>${linhasF}</tbody></table></div>
         ${alerta(fech.filter(f => +proximoUtil(new Date(ano, f.ini.getMonth(), 5)) !== +f.ini).length ? `${plural(fech.filter(f => +proximoUtil(new Date(ano, f.ini.getMonth(), 5)) !== +f.ini).length, "fechamento saiu", "fechamentos saíram")} da regra do dia 5.` : "Todos os fechamentos seguem a regra do dia 5.")}</section>
       <section class="cartao c5"><div class="cab"><h2>Viagens</h2></div>
-        ${viagens.length ? `<ul class="lista-t">${viagens.map(v => { const p = progresso(v); return `<li style="grid-template-columns:minmax(0,1fr) 120px"><div><button class="link-item t-nome" data-item="${esc(v.id)}">${esc(v.nome.replace(" – Casapark Prime", ""))}</button><div class="t-meta">${fPeriodo(v.ini, v.fim)} · ${v.ini > HOJE ? quando(v.ini) : "realizada"}${janelaDe(v) ? " · " + esc(janelaDe(v).nome.replace(/^Ciclo (\d+) · janela das viagens do /, "Ciclo $1, ")) : ""}${p.atrasadas ? ` · <span class="atraso">${p.atrasadas} vencida(s)</span>` : ""}</div></div>${barraProg(p)}</li>`; }).join("")}</ul>` : `<p class="vazio">Nenhuma viagem no calendário.</p>`}
+        ${viagens.length ? `<ul class="lista-t">${viagens.map(v => { const p = progresso(v); return `<li style="grid-template-columns:minmax(0,1fr) 120px"><div><button class="link-item t-nome" data-item="${esc(v.id)}">${esc(v.nome.replace(" – Casapark Prime", ""))}</button><div class="t-meta">${fPeriodo(v.ini, v.fim)} · ${v.ini > HOJE ? quando(v.ini) : "realizada"}${semestreDe(v) ? " · " + esc(semestreDe(v)) : ""}${p.atrasadas ? ` · <span class="atraso">${p.atrasadas} vencida(s)</span>` : ""}</div></div>${barraProg(p)}</li>`; }).join("")}</ul>` : `<p class="vazio">Nenhuma viagem no calendário.</p>`}
         ${alerta(viagens.filter(v => v.ini > HOJE)[0] ? (() => { const v = viagens.filter(v => v.ini > HOJE)[0]; const t = v.tarefas.find(t => t.aberta); return `A próxima viagem é ${esc(v.nome.replace(" – Casapark Prime", ""))}, ${quando(v.ini)}.${t ? " Próxima tarefa: “" + esc(t.tarefa) + "” (" + fSem(t.prazo) + ")." : ""}`; })() : "")}</section>
       <section class="cartao c12"><div class="cab"><h2>Outros marcos do Prime</h2></div>
         ${outros.length ? `<div class="rolar"><table><thead><tr><th>Data</th><th>Marco</th><th>Status da data</th><th>Checklist</th></tr></thead><tbody>${outros.map(o => `<tr class="clicavel" data-item="${esc(o.id)}"><td class="tab">${fPeriodo(o.ini, o.fim)}</td><td>${esc(o.nome)}</td><td>${pillData(o)}</td><td style="width:180px">${barraProg(progresso(o))}</td></tr>`).join("")}</tbody></table></div>` : `<p class="vazio">Nada mais no calendário.</p>`}</section>
