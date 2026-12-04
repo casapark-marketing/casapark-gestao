@@ -906,13 +906,15 @@ function vPrime(){
   const larg = (a, b) => Math.max(100 * (dif(a, b) + 1) / 365, .6).toFixed(2) + "%";
   const faixa = (i, top, cor, rot) => { const {a, b} = recorte(i); return `<div class="lt-faixa" style="top:${top}px;left:${pos(a)};width:${larg(a, b)};border-left-color:${cor};background:${rgba(cor, .14)}" title="${esc(i.nome)} · ${fPeriodo(i.ini, i.fim)} · ${esc(i.statusData)}">${esc(rot)}${i.statusData === "a confirmar" ? " · a confirmar" : ""}</div>`; };
   const rotRow = (top, t) => `<span class="peq sec" style="position:absolute;top:${top}px;right:4px;background:var(--fundo-cartao,#fff);padding:0 4px">${t}</span>`;
-  const lt = `<div class="linha-tempo" style="height:212px">${[...Array(12)].map((_, m) => `<div class="lt-mes" style="left:${pos(new Date(ano, m, 1))}">${MES_C[m]}</div>`).join("")}
+  const lt = `<div class="linha-tempo" style="height:222px">${[...Array(12)].map((_, m) => `<div class="lt-mes" style="left:${pos(new Date(ano, m, 1))}">${MES_C[m]}</div>`).join("")}
     ${ciclos.map(c => faixa(c, 24, "#A9873A", c.nome.replace("Ciclo de pontuação Prime – ", "Ciclo "))).join("")}
     ${apuracoes.map(c => faixa(c, 54, "#8E8E93", c.nome.replace(/^Ciclo \d+ · /, ""))).join("")}
     ${janelas.map(c => faixa(c, 84, "#D0312D", c.nome.replace(/^Ciclo \d+ · /, ""))).join("")}
     ${fech.map(f => `<button class="lt-marco" style="top:122px;left:${pos(f.ini)}" data-item="${esc(f.id)}" title="Fechamento ${fSem(f.ini)}" aria-label="Fechamento ${fSem(f.ini)}"></button>`).join("")}
     <span class="peq sec" style="position:absolute;top:140px;left:0">Fechamentos mensais</span>
-    ${viagens.map(v => `<button class="lt-viagem" style="top:170px;left:${pos(v.ini)}" data-item="${esc(v.id)}" title="${esc(v.nome)} · ${fPeriodo(v.ini, v.fim)}">${esc(v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""))}</button>`).join("")}</div>
+    ${(() => { const fimLin = []; return viagens.map(v => { const rot = v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""), x = 100 * dif(ini, v.ini) / 365, w = (rot.length * 7 + 26) / 7.4;   // largura aproximada do nome, em % da linha
+      let l = fimLin.findIndex(f => f <= x); if(l === -1){ l = fimLin.length; fimLin.push(0); } fimLin[l] = x + w + 1;
+      return `<button class="lt-viagem" style="top:${162 + (l % 2) * 28}px;left:${pos(v.ini)}" data-item="${esc(v.id)}" title="${esc(v.nome)} · ${fPeriodo(v.ini, v.fim)}">${esc(rot)}</button>`; }).join(""); })()}</div>
     <div class="peq sec" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#A9873A;margin-right:5px"></i>Pontuação</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#8E8E93;margin-right:5px"></i>Apuração</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#D0312D;margin-right:5px"></i>Janela das viagens (Ouro e Prata)</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#FF9500;margin-right:5px"></i>Viagens marcadas</span></div>`;
   // em qual janela cada viagem cai
   const todasJanelas = M.itens.filter(i => i.cat === "Casapark Prime" && i.formato === "Janela de viagem");
@@ -929,7 +931,7 @@ function vPrime(){
   const proxMarco = M.itens.filter(i => i.cat === "Casapark Prime" && ["Apuração","Janela de viagem"].includes(i.formato) && i.ini > HOJE).sort((a, b) => a.ini - b.ini)[0];
   const foraJanela = viagens.filter(v => v.ini >= HOJE && todasJanelas.length && !janelaDe(v));
   const aPrime = [
-    cicloAtual ? `Agora: ${cicloAtual.nome.replace("Ciclo de pontuação Prime – ", "ciclo ")}, até ${fData(cicloAtual.fim)} (fecha ${quando(cicloAtual.fim)}).` : "",
+    cicloAtual ? `Agora: ${cicloAtual.nome.replace("Ciclo de pontuação Prime – ", "ciclo ")}, que fecha ${quando(cicloAtual.fim)}.` : "",
     proxMarco ? `Próximo marco: ${proxMarco.nome.replace(/^Ciclo \d+ · /, "")}, ${fPeriodo(proxMarco.ini, proxMarco.fim)}.` : "",
     foraJanela.length ? `${foraJanela.map(v => v.nome.replace(" – Casapark Prime", "")).join(", ")} ${foraJanela.length === 1 ? "está" : "estão"} fora das janelas de viagem do ciclo: confira a data ou a qual ciclo pertence.` : "",
     proxF ? `Próximo fechamento: ${fSem(proxF.ini)}.` : "",
