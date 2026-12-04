@@ -279,16 +279,14 @@
     ].sort((x, y) => x[0].localeCompare(y[0]));
     const linhas = L.map(([d, nome, fmt], k) => [`F${ano}-${k + 1}`, dataBR(d), dataBR(d), "", nome, "Feriado", fmt, "", "anual", "calendário oficial", "", "confirmada", "", "", "", "", ""]);
     // ciclo do Prime pela regra do Ciclo 5 (set/26 a ago/27): pontuação set–fev (1º semestre) e mar–ago (2º semestre),
-    // apuração no mês seguinte, janela de viagem de 3 a 6 meses depois. Ciclo N começa em setembro do ano 2021 + N.
+    // apuração no mês seguinte. Ciclo N começa em setembro do ano 2021 + N.
     const fimFev = a => dataBR(somaDias(`${a}-03-01`, -1)), est = "estimado pela regra do Ciclo 5; confirmar com a coordenação do Prime";
     const cA = ano - 2022, cB = ano - 2021;   // ciclo que termina neste ano (2º semestre) e o que começa em setembro
     const C = (id, ini, fim, nome, fmt, regra) => linhas.push([id, ini, fim, "", nome, "Casapark Prime", fmt, "", "semestral", regra, "", "a confirmar", "", "", "", "", est]);
     C(`C${ano}-1`, dataBR(dt(3, 1)), dataBR(dt(8, 31)), `Ciclo ${cA} · pontuação do 2º semestre`, "Ciclo", "mar a ago");
     C(`C${ano}-2`, dataBR(dt(9, 1)), fimFev(ano + 1), `Ciclo ${cB} · pontuação do 1º semestre`, "Ciclo", "set a fev");
     C(`C${ano}-3`, dataBR(dt(3, 1)), dataBR(dt(3, 31)), `Ciclo ${cB - 1} · apuração do 1º semestre`, "Apuração", "mês seguinte à pontuação");
-    C(`C${ano}-4`, dataBR(dt(6, 1)), dataBR(dt(9, 30)), `Ciclo ${cB - 1} · janela das viagens do 1º semestre`, "Janela de viagem", "jun a set");
     C(`C${ano}-5`, dataBR(dt(9, 1)), dataBR(dt(9, 30)), `Ciclo ${cA} · apuração do 2º semestre`, "Apuração", "mês seguinte à pontuação");
-    C(`C${ano}-6`, dataBR(dt(11, 1)), fimFev(ano + 1), `Ciclo ${cA} · janela das viagens do 2º semestre`, "Janela de viagem", "nov a fev");
     return linhas.map(l => l.map(campoCSV).join(";"));
   }
 
