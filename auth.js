@@ -337,7 +337,7 @@
       const iI = ix("Início"), iF = ix("Fim"), iH = ix("Hora"), iN = ix("Item"), iA = ix("Agenda"), iS = ix("Status da data"), iID = ix("ID"), iC = ix("Categoria"), iFo = ix("Formato");
       const manter = [cab];
       L.slice(1).forEach(l => {
-        if(l[iC] === "Feriado" || ["Ciclo","Apuração","Janela de viagem"].includes(l[iFo])){ manter.push(l); return; }
+        if(l[iC] === "Feriado" || ["Ciclo","Apuração","Janela de viagem","Premiação"].includes(l[iFo])){ manter.push(l); return; }
         const ini = isoDeBR(l[iI]), fim = isoDeBR(l[iF] || l[iI]), w = palavras(l[iN]);
         let ev = evs.find(e => !e.usado && e.t.idSistema && e.t.idSistema === l[iID]);
         if(!ev && w.length){
