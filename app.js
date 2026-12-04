@@ -906,29 +906,33 @@ function cartaoCicloPrime(){
     ${alerta(c.regra)}</section>`;
 }
 
-// o Prime trabalha por ciclo: pontuação de setembro a agosto; a tela vai de setembro até fevereiro do ano seguinte ao fim
-// da pontuação (inclui a apuração e as viagens do 2º semestre). Ciclo N começa em setembro do ano 2021 + N.
+// o Prime trabalha por ciclo: pontuação de setembro a agosto. Ciclo N começa em setembro do ano 2021 + N.
 const cicloDaData = d => d.getMonth() >= 8 ? d.getFullYear() - 2021 : d.getFullYear() - 2022;
 function vPrime(){
   S.prime.ciclo ??= cicloDaData(HOJE);
   const nC = S.prime.ciclo, a0 = 2021 + nC;
-  const ini = new Date(a0, 8, 1), fim = new Date(a0 + 2, 2, 0), fimPont = new Date(a0 + 1, 7, 31);
-  const nDias = dif(ini, fim) + 1;
+  // o ciclo é a pontuação (set a ago); depois dele a tela só se estende o necessário para a apuração e as viagens do próprio ciclo
+  const ini = new Date(a0, 8, 1), fimPont = new Date(a0 + 1, 7, 31);
+  const doCiclo = v => semestreViagemPrime(v).startsWith(`Ciclo ${nC} · `);
+  const deste = i => i.nome.startsWith(`Ciclo ${nC} · `);
+  const posCiclo = M.itens.filter(i => i.cat === "Casapark Prime" && ((i.formato === "Viagem" && doCiclo(i)) || (i.formato === "Apuração" && deste(i))));
+  const ultimo = posCiclo.reduce((m, i) => i.fim > m ? i.fim : m, fimPont);
+  const fim = new Date(ultimo.getFullYear(), ultimo.getMonth() + (ultimo > fimPont ? 2 : 1), 0);   // 1 mês de folga para o nome da última viagem
+  const nDias = dif(ini, fim) + 1, nMeses = (fim.getFullYear() - ini.getFullYear()) * 12 + fim.getMonth() - ini.getMonth() + 1;
   const its = itensNoPeriodo(ini, fim, i => i.cat === "Casapark Prime");
-  const ciclos = its.filter(i => i.formato === "Ciclo");
-  const apuracoes = its.filter(i => i.formato === "Apuração");
+  const ciclos = its.filter(i => i.formato === "Ciclo" && (deste(i) || !/^Ciclo \d+ · /.test(i.nome)) && i.ini <= fimPont);
+  const apuracoes = its.filter(i => i.formato === "Apuração" && deste(i));
   const recorte = i => ({a: i.ini < ini ? ini : i.ini, b: i.fim > fim ? fim : i.fim});
   const noPont = i => i.ini >= ini && i.ini <= fimPont;
   const fech = its.filter(i => i.formato === "Fechamento" && noPont(i)).sort((a, b) => a.ini - b.ini);
-  const doCiclo = v => semestreViagemPrime(v).startsWith(`Ciclo ${nC} · `);
-  const viagens = its.filter(i => i.formato === "Viagem" && (doCiclo(i) || noPont(i))).sort((a, b) => a.ini - b.ini);
+  const viagens = its.filter(i => i.formato === "Viagem" && doCiclo(i)).sort((a, b) => a.ini - b.ini);
   const outros = its.filter(i => !["Ciclo","Apuração","Janela de viagem","Premiação","Fechamento","Viagem","Reunião"].includes(i.formato) && noPont(i));
-  const premiacoes = its.filter(i => i.formato === "Premiação");
+  const premiacoes = its.filter(i => i.formato === "Premiação" && noPont(i));
   const pos = d => (100 * dif(ini, d) / nDias).toFixed(2) + "%";
   const larg = (a, b) => Math.max(100 * (dif(a, b) + 1) / nDias, .4).toFixed(2) + "%";
   const faixa = (i, top, cor, rot) => { const {a, b} = recorte(i); return `<div class="lt-faixa" style="top:${top}px;left:${pos(a)};width:${larg(a, b)};border-left-color:${cor};background:${rgba(cor, .14)}" title="${esc(i.nome)} · ${fPeriodo(i.ini, i.fim)} · ${esc(i.statusData)}">${esc(rot)}${i.statusData === "a confirmar" ? " · a confirmar" : ""}</div>`; };
   const rotRow = (top, t) => `<span class="peq sec" style="position:absolute;top:${top}px;right:4px;background:var(--fundo-cartao,#fff);padding:0 4px">${t}</span>`;
-  const lt = `<div class="linha-tempo" style="height:224px">${[...Array(18)].map((_, k) => { const d = new Date(a0, 8 + k, 1), marca = d.getMonth() === 0 || k === 0; return `<div class="lt-mes" style="left:${pos(d)}${marca ? ";border-left-color:var(--concreto)" : ""}">${MES_C[d.getMonth()]}${marca ? "/" + String(d.getFullYear()).slice(2) : ""}</div>`; }).join("")}
+  const lt = `<div class="linha-tempo" style="height:224px">${fim > fimPont ? `<div style="position:absolute;top:0;bottom:0;left:${pos(new Date(a0 + 1, 8, 1))};right:0;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(142,142,147,.10) 6px 12px)" title="Depois do fim do ciclo: apuração e viagens"></div>` : ""}${[...Array(nMeses)].map((_, k) => { const d = new Date(a0, 8 + k, 1), marca = d.getMonth() === 0 || k === 0; return `<div class="lt-mes" style="left:${pos(d)}${marca ? ";border-left-color:var(--concreto)" : ""}">${MES_C[d.getMonth()]}${marca ? "/" + String(d.getFullYear()).slice(2) : ""}</div>`; }).join("")}
     ${ciclos.map(c => faixa(c, 24, "#A9873A", c.nome.replace("Ciclo de pontuação Prime – ", "Ciclo "))).join("")}
     ${apuracoes.map(c => faixa(c, 54, "#8E8E93", c.nome.replace(/^Ciclo \d+ · /, ""))).join("")}
     ${premiacoes.map(c => faixa(c, 84, "#5856D6", c.nome)).join("")}
@@ -937,7 +941,7 @@ function vPrime(){
     ${(() => { const fimLin = []; return viagens.map(v => { const rot = v.nome.replace(" – Casapark Prime", "").replace("Viagem ", ""), x = 100 * dif(ini, v.ini) / nDias, w = (rot.length * 7 + 26) / 7.4 * 365 / nDias;   // largura aproximada do nome, em % da linha
       let l = fimLin.findIndex(f => f <= x); if(l === -1){ l = fimLin.length; fimLin.push(0); } fimLin[l] = x + w + 1;
       return `<button class="lt-viagem" style="top:${164 + (l % 2) * 28}px;left:${pos(v.ini)}${doCiclo(v) ? "" : ";opacity:.55;border-left-color:#8E8E93"}" data-item="${esc(v.id)}" title="${esc(v.nome)} · ${fPeriodo(v.ini, v.fim)}">${esc(rot)}</button>`; }).join(""); })()}</div>
-    <div class="peq sec" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#A9873A;margin-right:5px"></i>Pontuação</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#8E8E93;margin-right:5px"></i>Apuração</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#5856D6;margin-right:5px"></i>Casa Decorada</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#FF9500;margin-right:5px"></i>Viagens marcadas</span></div>`;
+    <div class="peq sec" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#A9873A;margin-right:5px"></i>Pontuação</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#8E8E93;margin-right:5px"></i>Apuração</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#5856D6;margin-right:5px"></i>Casa Decorada</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#FF9500;margin-right:5px"></i>Viagens marcadas</span>${fim > fimPont ? `<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:repeating-linear-gradient(135deg,#fff 0 2px,#C7C7CC 2px 4px);margin-right:5px"></i>Depois do fim do ciclo (apuração e viagens)</span>` : ""}</div>`;
   // em qual janela cada viagem cai
   const semestreDe = semestreViagemPrime;
   const linhasF = fech.map(f => {
@@ -967,7 +971,7 @@ function vPrime(){
   const rotC = k => `Ciclo ${k} · set/${String(2021 + k).slice(2)} a ago/${String(2022 + k).slice(2)}`;
   return `<div class="vista"><div class="filtros"><div class="segmentado" role="group" aria-label="Ciclo">${opcoes.map(k => `<button data-prime-ciclo="${k}" aria-pressed="${k === nC}">${rotC(k)}</button>`).join("")}</div><span class="peq sec">A aba segue o ciclo do Prime (set a ago), não o ano do calendário.</span></div>
     <div class="grade">
-      <section class="cartao c12"><div class="cab"><h2>Ciclo ${nC} · set/${String(a0).slice(2)} a fev/${String(a0 + 2).slice(2)}</h2><span class="peq sec">Pontuação, apuração, Casa Decorada, fechamentos e viagens</span></div>${lt}${alerta(aPrime)}</section>
+      <section class="cartao c12"><div class="cab"><h2>Ciclo ${nC} · set/${String(a0).slice(2)} a ago/${String(a0 + 1).slice(2)}</h2><span class="peq sec">Pontuação, apuração, Casa Decorada, fechamentos e viagens</span></div>${lt}${alerta(aPrime)}</section>
       ${CICLO_PRIME.nome === "Ciclo " + nC ? cartaoCicloPrime() : `<section class="cartao c12"><div class="cab"><h2>Ciclo ${nC} · critérios das viagens</h2></div><p class="vazio">Os critérios deste ciclo ainda não foram cadastrados no sistema.</p></section>`}
       <section class="cartao c7"><div class="cab"><h2>Fechamentos mensais</h2><span class="peq sec">Da pontuação (set a ago) · regra: dia 5 ou próximo dia útil</span></div>
         <div class="rolar"><table><thead><tr><th>Mês</th><th>Data</th><th>Regra</th><th>Data</th><th>Tarefas</th></tr></thead><tbody>${linhasF}</tbody></table></div>
