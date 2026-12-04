@@ -309,23 +309,54 @@
       const L = linhasCSV(D.arquivos["dicionario_padronizacao.csv"]), c = L[0] || [], ix = n => c.indexOf(n);
       L.slice(1).forEach(l => { const k = chave(l[ix("nome_original")]); if(k && !dic[k]) dic[k] = {item: l[ix("nome_padronizado")], formato: l[ix("formato")], categoria: l[ix("categoria")], campanha: l[ix("campanha")], fornecedor: l[ix("fornecedor")], lojas: l[ix("lojas")], acao: l[ix("acao")]}; });
     }
+    // etiquetas no título do Google (cor + [ETIQUETA]): ex. "Black Week [PROMOÇÃO]", "Casa vintage [EXTERNO]"
+    // a etiqueta sai do nome e define categoria e formato (as linhas "Categoria:"/"Formato:" da descrição continuam valendo primeiro)
+    const ETIQ = {
+      "promocao": ["Campanha", "Campanha"], "promocional": ["Campanha", "Campanha"], "campanha": ["Campanha", "Campanha"],
+      "institucional": ["Campanha", "Campanha"],
+      "externo": ["Evento próprio", "Evento externo"], "evento externo": ["Evento próprio", "Evento externo"], "fornecedor": ["Evento próprio", "Evento externo"],
+      "internacional": ["Agenda externa", "Mercado"],
+      "viagem prime": ["Casapark Prime", "Viagem"],
+      "montagem": ["", "Montagem"],
+      "jabot": ["Rotina", "Produção"], "producao jabot": ["Rotina", "Produção"],
+      "evento interno": ["Evento próprio", "Evento"], "interno": ["Evento próprio", "Evento"],
+      "lembrete": ["Rotina", "Lembrete"],
+      "endomkt": ["Rotina", "Endomarketing"], "endomarketing": ["Rotina", "Endomarketing"],
+      "evento lojista": ["Evento próprio", "Evento lojista"], "lojista": ["Evento próprio", "Evento lojista"],
+      "data comemorativa": ["Rotina", "Data comemorativa"],
+      "sessao solidaria": ["Evento próprio", "Sessão solidária"],
+      "reuniao": ["Rotina", "Reunião"],
+      "cinema": ["Rotina", "Cinema"],
+      "producao casapark": ["Rotina", "Produção"],
+    };
+    const lerEtiquetas = titulo => {
+      let cat = "", fmt = "", nome = String(titulo || "");
+      nome = nome.replace(/\s*\[\s*([^\]]{2,30}?)\s*\]\s*/g, (m, tg) => {
+        const e = ETIQ[semAcento(tg).toLowerCase().trim()];
+        if(!e) return m;                       // etiqueta desconhecida (ex.: [a confirmar]) fica no texto
+        if(!fmt){ cat = e[0]; fmt = e[1]; }
+        return " ";
+      }).replace(/\s+/g, " ").trim();
+      return {cat, fmt, nome};
+    };
     const evs = eventos.map(ev => {
-      const t = ev.tags || {}, p = dic[chave(ev.titulo)];
+      const et = lerEtiquetas(ev.titulo);
+      const t = ev.tags || {}, p = dic[chave(ev.titulo)] || dic[chave(et.nome)];
       // "[viagem prime]" no título do Google = viagem do Casapark Prime (ex.: "Buenos Aires [viagem prime]")
-      const viagemPrime = /\[\s*viagem\s+prime\s*\]/i.test(ev.titulo);
-      const ln = limparNome(String(ev.titulo).replace(/\s*\[\s*viagem\s+prime\s*\]\s*/ig, " ").trim());
+      const viagemPrime = et.fmt === "Viagem" && et.cat === "Casapark Prime";
+      const ln = limparNome(et.nome);
       if(p && p.acao === "remover") return null;
-      let item = (p && p.item) || (ln.nome ? ln.nome[0].toUpperCase() + ln.nome.slice(1) : ev.titulo);
+      let item = (p && p.item) || (ln.nome ? ln.nome[0].toUpperCase() + ln.nome.slice(1) : et.nome || ev.titulo);
       if(viagemPrime && !(p && p.item)){
         const destino = item.replace(/^viagem\s+/i, "").split(" ").map(w => w.length > 3 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w).join(" ");
         item = "Viagem " + destino + " – Casapark Prime";
       }
       return {...ev, t, item, hora: ev.hora || ln.hora,
-        cat: t.categoria || (p && p.categoria) || (viagemPrime ? "Casapark Prime" : "") || CAT_AGENDA[ev.agenda] || "Evento próprio",
-        fmt: t.formato || (p && p.formato) || (viagemPrime ? "Viagem" : "") || formatoPorTitulo(ev.titulo) || FMT_AGENDA[ev.agenda] || "Evento",
+        cat: t.categoria || (p && p.categoria) || et.cat || CAT_AGENDA[ev.agenda] || "Evento próprio",
+        fmt: t.formato || (p && p.formato) || et.fmt || formatoPorTitulo(et.nome) || FMT_AGENDA[ev.agenda] || "Evento",
         campanha: t.campanha || (p && p.campanha) || "", fornecedor: t.fornecedor || (p && p.fornecedor) || "",
         lojas: t.lojas || (p && p.lojas) || "", resp: t.responsavel || "",
-        w: [...new Set([...palavras(item), ...palavras(ev.titulo)])], usado: false};
+        w: [...new Set([...palavras(item), ...palavras(et.nome)])], usado: false};
     }).filter(Boolean);
 
     const hoje = isoLocal(new Date()), limite = somaDias(hoje, 440);
