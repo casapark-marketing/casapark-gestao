@@ -1694,10 +1694,11 @@ function mensagemErro(e){
     sem_chave: ["Falta ligar o sistema ao Windsor.ai.", "A administradora precisa cadastrar a chave da API do Windsor no Supabase (segredo WINDSOR_API_KEY)."],
     authentication_error: ["A chave da API do Windsor foi recusada.", "Confira o segredo WINDSOR_API_KEY no Supabase: ela pode ter sido trocada no Windsor."],
     rate_limit_exceeded: ["O Windsor pediu uma pausa nas consultas.", "Tente atualizar em alguns minutos."],
+    plano_windsor: ["O Windsor pausou os dados: o plano gratuito só aceita 1 conta.", "Hoje há 4 contas conectadas (Instagram, Google Ads, Meta Ads e página do Facebook). Para voltar, assine um plano pago no Windsor ou desconecte as contas que não forem usar. Os números voltam cerca de 1 minuto depois."],
     mfa: ["Confirme a verificação em duas etapas.", "Saia e entre de novo no sistema."],
     sessao: ["Sua sessão expirou.", "Saia e entre de novo no sistema."],
   }[c] || ["Não foi possível falar com o Windsor.ai agora.", "Tente atualizar daqui a pouco."];
-  return {titulo: m[0], dica: m[1], permitir: c === "approval_required" || c === "consent_required" || c === "pendente" || (e && e.retryable)};
+  return {titulo: m[0], dica: m[1], permitir: c === "approval_required" || c === "consent_required" || c === "pendente" || c === "plano_windsor" || (e && e.retryable)};
 }
 
 /* ---------- gráficos do BI ---------- */
