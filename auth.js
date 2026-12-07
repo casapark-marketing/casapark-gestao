@@ -163,7 +163,7 @@
     sb.rpc("registrar_acesso").then(() => {}, () => {});
     try { await carregarDados(perfil); } catch(e){ return tela("Erro ao carregar", `<p class="sec">${escP(e.message || "Tente recarregar a página.")}</p>`); }
     iniciado = true;
-    await carregarScript("app.js"); await carregarScript("admin.js"); await carregarScript("demandas.js");
+    await carregarScript("app.js"); await carregarScript("admin.js"); await carregarScript("demandas.js"); await carregarScript("eventos.js");
     sessionStorage.removeItem("casapark.senha-definida");
     portao.hidden = true; document.body.classList.remove("bloqueado");
     document.body.classList.add("papel-" + perfil.papel);
@@ -297,6 +297,7 @@
     try { const r = await sb.functions.invoke("agenda-google", {body: {}}); return (r.error || !r.data) ? null : r.data; } catch(e){ return null; }
   }
   function juntarAgendaGoogle(D, g){
+    const META = window.AGENDA_META = {};   // por ID do item: etiqueta do Google e chave estável do evento (usada nas fichas de evento)
     if(!g){ window.AGENDA_GOOGLE = {estado: "indisponível", avisos: [], total: 0, iguais: 0}; return; }
     const {eventos = [], avisos = [], configuradas = []} = g;
     const lidas = g.lidas || configuradas.filter(n => !avisos.some(a => a.startsWith(n + ":")));
@@ -330,15 +331,17 @@
       "producao casapark": ["Rotina", "Produção"],
     };
     const lerEtiquetas = titulo => {
-      let cat = "", fmt = "", nome = String(titulo || "");
+      let cat = "", fmt = "", tag = "", nome = String(titulo || "");
       nome = nome.replace(/\s*\[\s*([^\]]{2,30}?)\s*\]\s*/g, (m, tg) => {
         const e = ETIQ[semAcento(tg).toLowerCase().trim()];
         if(!e) return m;                       // etiqueta desconhecida (ex.: [a confirmar]) fica no texto
-        if(!fmt){ cat = e[0]; fmt = e[1]; }
+        if(!fmt){ cat = e[0]; fmt = e[1]; tag = semAcento(tg).toLowerCase().trim(); }
         return " ";
       }).replace(/\s+/g, " ").trim();
-      return {cat, fmt, nome};
+      return {cat, fmt, tag, nome};
     };
+    // chave que não muda quando o evento é remarcado: o UID do Google (eventos recorrentes: UID + data da ocorrência)
+    const chaveGoogle = e => "G:" + (e.rec === "pontual" ? String(e.id).replace(/_\d{4}-\d{2}-\d{2}$/, "") : e.id);
     const evs = eventos.map(ev => {
       const et = lerEtiquetas(ev.titulo);
       const t = ev.tags || {}, p = dic[chave(ev.titulo)] || dic[chave(et.nome)];
@@ -355,7 +358,7 @@
         cat: t.categoria || (p && p.categoria) || et.cat || CAT_AGENDA[ev.agenda] || "Evento próprio",
         fmt: t.formato || (p && p.formato) || et.fmt || formatoPorTitulo(et.nome) || FMT_AGENDA[ev.agenda] || "Evento",
         campanha: t.campanha || (p && p.campanha) || "", fornecedor: t.fornecedor || (p && p.fornecedor) || "",
-        lojas: t.lojas || (p && p.lojas) || "", resp: t.responsavel || "",
+        lojas: t.lojas || (p && p.lojas) || "", resp: t.responsavel || "", tag: et.tag,
         w: [...new Set([...palavras(item), ...palavras(et.nome)])], usado: false};
     }).filter(Boolean);
 
@@ -381,6 +384,7 @@
         const origem = AGENDA_CSV[semAcento(l[iA]).trim()];
         if(ev){
           ev.usado = true; iguais++;
+          if(l[iID]) META[l[iID]] = {tag: ev.tag, chave: chaveGoogle(ev)};
           if(ev.inicio !== ini || ev.fim !== fim || (ev.hora && ev.hora !== l[iH])){ l[iI] = dataBR(ev.inicio); l[iF] = dataBR(ev.fim); if(ev.hora && iH >= 0) l[iH] = ev.hora; atualizados++; }
           if(iS >= 0) l[iS] = ev.status;
           if(iA >= 0) l[iA] = "Google · " + ev.agenda;
@@ -394,6 +398,7 @@
     });
 
     const cab = ["ID","Início","Fim","Hora","Item","Categoria","Formato","Campanha","Recorrência","Regra de data","Referência ano anterior","Status da data","Responsável","Fornecedor","Lojas participantes","Agenda","Observações"];
+    evs.filter(e => !e.usado).forEach(e => { META["G-" + hashId(e.id)] = {tag: e.tag, chave: chaveGoogle(e)}; });
     const linhas = evs.filter(e => !e.usado).map(e => ["G-" + hashId(e.id), dataBR(e.inicio), dataBR(e.fim), e.hora || "", e.item, e.cat, e.fmt, e.campanha, e.rec || "pontual", "", "", e.status || "confirmada", e.resp, e.fornecedor, e.lojas, "Google · " + e.agenda, e.local || ""].map(campoCSV).join(";"));
     const total = linhas.length;
     const anos = new Set([hoje.slice(0, 4), somaDias(hoje, 365).slice(0, 4), ...eventos.map(e => e.inicio.slice(0, 4))]);

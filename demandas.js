@@ -38,7 +38,8 @@ async function carregar(){
   DM.lista = a.data || []; DM.modelos = Object.fromEntries((b.data || []).map(m => [m.tipo_entrega, m.perguntas || []]));
   DM.ok = true; DM.erro = null;
 }
-const redesenhar = () => { if(["demandas", "historico", "geral"].includes(S.aba) && !$("#dlg").open) render(); };
+const redesenhar = () => { if(["demandas", "historico", "geral", "painel", "eventos"].includes(S.aba) && !$("#dlg").open) render(); };
+window.__DM__ = DM;   // o Painel e a aba Eventos leem as demandas daqui
 function aplicar(ev){
   const n = ev.new, o = ev.old;
   if(ev.eventType === "DELETE"){ DM.lista = DM.lista.filter(d => d.id !== o.id); }
