@@ -47,13 +47,16 @@ function envAuto(it){
   const tg = meta(it).tag;
   if(tg && ENV_TAG[tg]) return ENV_TAG[tg];
   if(NAO_EVENTO.test(it.nome)) return "fora";
+  if(/^dia d(o|a|e|os|as)\s/i.test(it.nome.trim()) || it.formato === "Data comemorativa") return "fora";   // datas comemorativas: viram post na pauta, não evento
   // só no Google e sem etiqueta: entra apenas se for talk ou viagem (o resto é compromisso, até ganhar etiqueta)
   if(/^G-/.test(it.id)) return ["Talk", "Viagem"].includes(it.formato) ? "alto" : "fora";
   if(it.formato === "Evento" && it.cat === "Agenda externa") return "baixo";
   return ENV_FMT[it.formato] || "fora";
 }
+const ehCampanha = it => it.formato === "Campanha" || it.formato === "Ação de campanha";
 function tipoAuto(it, env){
   const n = semAc(it.nome);
+  if(ehCampanha(it)) return "campanha";
   if(it.formato === "Viagem") return "viagem";
   if(/visita/.test(n)) return "visita";
   if(/corrida/.test(n) && !/talk/.test(n)) return "corrida";
@@ -114,7 +117,7 @@ function prazoDe(it, dias){
 function montarEvento(it){
   const chave = chaveDe(it), f = EV.fichas.get(chave) || null;
   const auto = envAuto(it);
-  const env = (f && f.envolvimento) || auto;
+  const env = ehCampanha(it) ? "alto" : ((f && f.envolvimento) || auto);
   const tAuto = tipoAuto(it, env);
   const tipo = (f && f.tipo && EV.modelos[f.tipo]) ? f.tipo : (EV.modelos[tAuto] ? tAuto : "outro");
   const base = f ? (f.checklist || []) : ((EV.modelos[tipo] || {}).itens || []);
@@ -131,6 +134,10 @@ function todosEventos(){
   if(!M) return [];
   return M.itens.filter(it => !SEM_LISTA.has(it.formato) && !FMT_CICLO.has(it.formato) && it.cat !== "Feriado" && it.statusData !== "cancelada")
     .map(montarEvento).filter(e => e.env !== "fora");
+}
+function campanhasAtivas(){
+  if(!M) return [];
+  return M.itens.filter(i => ehCampanha(i) && i.statusData !== "cancelada" && i.fim >= somar(HOJE, -14) && i.ini <= somar(HOJE, 100)).map(montarEvento);
 }
 const acharEv = id => { const it = M.porId[id]; return it ? montarEvento(it) : null; };
 
@@ -316,7 +323,7 @@ function fichaEvento(e, noDialogo){
   }).join("");
   let leitura;
   if(passou) leitura = posPreenchido(e.f) ? "Pós-evento registrado. Ele aparece em “Da última vez” na próxima edição." : "O evento já aconteceu: registre o pós-evento abaixo para a próxima edição começar com as lições desta.";
-  else if(e.prog.atras) leitura = `${plural(e.prog.atras, "item está atrasado", "itens estão atrasados")}. ${e.f ? "" : "O checklist deste evento ainda não foi usado: marque o que já está feito para ele ficar em dia."}`;
+  else if(e.prog.atras) leitura = `${plural(e.prog.atras, "item está atrasado", "itens estão atrasados")}. ${e.f ? "" : "Este checklist ainda não foi usado: se o que passou já foi feito, marque tudo de uma vez."}${ed ? ` <button class="btn peq evx-em-dia" data-evx-em-dia="${esc(it.id)}">Marcar ${e.prog.atras === 1 ? "o atrasado" : "os " + e.prog.atras + " atrasados"} como feito${e.prog.atras === 1 ? "" : "s"}</button>` : ""}`;
   else if(e.prox) leitura = `Em dia. Próximo: “${esc(e.prox.texto)}”, ${quando(e.prox.prazo)}.`;
   else leitura = e.prog.n ? "Checklist completo." : "Este modelo ainda não tem itens. Adicione os itens abaixo, fase por fase.";
   if(it.statusData === "a confirmar" && dItem > 0) leitura += " A data ainda está a confirmar: os prazos acompanham a data do Google Agenda.";
@@ -326,19 +333,19 @@ function fichaEvento(e, noDialogo){
       <div><span class="rotulo">${esc(nomeModelo(e.tipo))} · ${esc(recNome(it))}</span>
         <h2 class="evx-h">${esc(it.nome)}</h2>
         <p class="sec" style="margin:4px 0 0">${fPeriodo(it.ini, it.fim)}${it.hora ? " · " + esc(it.hora) : ""} · <b class="${passou ? "" : dItem <= 7 ? "atencao" : ""}">${qd}</b></p></div>
-      <div class="evx-topo-d">${pillData(it)}${noDialogo ? `<button class="btn texto peq" data-evx-ir="${esc(it.id)}">Abrir em Eventos ${icone("i-dir", "p")}</button>` : ""}</div>
+      <div class="evx-topo-d">${pillData(it)}${noDialogo && !ehCampanha(it) ? `<button class="btn texto peq" data-evx-ir="${esc(it.id)}">Abrir em Eventos ${icone("i-dir", "p")}</button>` : ""}</div>
     </div>
     <div class="evx-resumo">
       <div class="evx-anel">${anelP(e.prog)}<span><b class="tab">${e.prog.f} de ${e.prog.n}</b><small class="sec">itens feitos</small></span></div>
-      <label><span class="rotulo">Envolvimento</span><select data-evx-campo="envolvimento" data-evx-it="${esc(it.id)}" ${ed ? "" : "disabled"}>
-        <option value="">Auto · ${esc(ENV[e.envAuto].c)}</option>${["alto", "medio", "baixo", "fora"].map(k => `<option value="${k}" ${e.f && e.f.envolvimento === k ? "selected" : ""}>${esc(ENV[k].n)}</option>`).join("")}</select></label>
+      ${ehCampanha(it) ? "" : `<label><span class="rotulo">Envolvimento</span><select data-evx-campo="envolvimento" data-evx-it="${esc(it.id)}" ${ed ? "" : "disabled"}>
+        <option value="">Auto · ${esc(ENV[e.envAuto].c)}</option>${["alto", "medio", "baixo", "fora"].map(k => `<option value="${k}" ${e.f && e.f.envolvimento === k ? "selected" : ""}>${esc(ENV[k].n)}</option>`).join("")}</select></label>`}
       <label><span class="rotulo">Modelo</span><select data-evx-campo="tipo" data-evx-it="${esc(it.id)}" ${ed ? "" : "disabled"}>${tipos.map(t => `<option value="${esc(t)}" ${t === e.tipo ? "selected" : ""}>${esc(nomeModelo(t))}</option>`).join("")}</select></label>
       <label><span class="rotulo">Responsável</span>${selResp(e.resp, `data-evx-campo="responsavel" data-evx-it="${esc(it.id)}"`, "evx-resp-g")}</label>
     </div>
     ${alerta(leitura)}
     ${blocoUltimaVez(e)}
     ${passou ? blocoPos(e, true) : ""}
-    <div class="evx-ck-cab"><h3>Checklist</h3><span class="peq sec">Prazos contados a partir da data do evento; fins de semana e feriados passam para o dia útil anterior.</span></div>
+    <div class="evx-ck-cab"><h3>${ehCampanha(it) ? "Etapas da campanha" : "Checklist"}</h3><span class="peq sec">Prazos contados a partir ${ehCampanha(it) ? "do início da campanha" : "da data do evento"}; fins de semana e feriados passam para o dia útil anterior.</span></div>
     ${corpoCk || `<p class="vazio">Sem itens.</p>`}
     ${!passou ? blocoPos(e, false) : ""}
     ${dm ? `<div class="evx-dem"><div class="cab" style="margin-bottom:8px"><h3>Demandas ligadas</h3>${ed ? `<button class="btn peq" data-dm-do-item="${esc(it.id)}">${icone("i-mais", "p")}Nova demanda</button>` : ""}</div>
@@ -349,7 +356,7 @@ function blocoPos(e, destaque){
   const forn = p.fornecedores || [], links = p.links || [];
   const notaSel = (k, v) => `<span class="evx-nota" role="radiogroup" aria-label="Nota">${[1,2,3,4,5].map(n => `<button type="button" class="${n <= v ? "on" : ""}" data-evx-nota="${k}" data-v="${n}" data-evx-it="${id}" ${dis} aria-label="${n} de 5">★</button>`).join("")}</span>`;
   return `<section class="evx-pos ${destaque ? "destaque" : ""}" data-evx-pos="${id}">
-    <div class="evx-pos-cab"><h3>Pós-evento</h3><span class="peq sec evx-salvo" aria-live="polite"></span></div>
+    <div class="evx-pos-cab"><h3>${ehCampanha(e.it) ? "Pós-campanha" : "Pós-evento"}</h3><span class="peq sec evx-salvo" aria-live="polite"></span></div>
     ${destaque ? "" : `<p class="peq sec" style="margin:-4px 0 12px">Preencha depois do evento. O que ficar registrado aqui aparece na próxima edição.</p>`}
     <div class="evx-pos-g">
       <label><span class="rotulo">Inscritos</span><input type="number" min="0" inputmode="numeric" data-evx-pos-campo="inscritos" value="${esc(p.inscritos ?? "")}" ${dis}></label>
@@ -376,6 +383,7 @@ $("#dlg").addEventListener("close", () => { delete $("#dlg").dataset.evx; if(EV.
 const abrirItemAntes = abrirItem;
 abrirItem = function(id){
   const it = M && M.porId[id];
+  if(it && EV.ok && ehCampanha(it) && EV.modelos.campanha){ abrirNoDialogo(id); return; }
   if(it && EV.ok && !SEM_LISTA.has(it.formato) && !FMT_CICLO.has(it.formato) && it.cat !== "Feriado"){
     const e = montarEvento(it);
     if(e.env !== "fora" || (e.f && e.f.envolvimento === "fora")){   // tirado da lista à mão: abre a ficha para poder voltar
@@ -441,7 +449,8 @@ function vPainelNovo(){
   const lim45 = somar(HOJE, 45);
   const prox = evs.filter(e => e.it.fim >= HOJE && e.it.ini <= lim45);
   const principais = prox.filter(e => e.env !== "baixo"), apoio = prox.filter(e => e.env === "baixo");
-  const {l: vence, semInicio} = venceSemana(evs);
+  const camps = campanhasAtivas();
+  const {l: vence, semInicio} = venceSemana([...evs, ...camps]);
   const atrasados = vence.filter(v => v.prazo < HOJE).length;
   const hr = new Date().getHours(); const saud = hr < 12 ? "Bom dia" : hr < 18 ? "Boa tarde" : "Boa noite";
   const nome = S.pessoa !== "todos" && S.pessoa !== "sem" ? S.pessoa.split(" ")[0] : (eu() || "").split(" ")[0];
@@ -470,23 +479,23 @@ function vPainelNovo(){
   const blocoV = `<section class="cartao c5 pnl-c"><div class="cab"><h2>Vence esta semana</h2><span class="peq sec">${S.pessoa === "todos" ? "toda a equipe" : S.pessoa === "sem" ? "sem responsável" : esc(S.pessoa)}</span></div>
     ${listaV || `<p class="vazio">Nada vence nos próximos 7 dias${S.pessoa !== "todos" ? " para este filtro" : ""}.</p>`}
     ${vence.length > nMax ? `<p class="peq sec">e mais ${vence.length - nMax}. Veja cada evento em Eventos e as demandas em Demandas.</p>` : ""}
-    ${semInicio.length ? `<div class="pnl-aviso">${icone("i-info", "p")}<span>${semInicio.length === 1 ? "Um evento próximo ainda não usou o checklist" : semInicio.length + " eventos próximos ainda não usaram o checklist"}: ${semInicio.slice(0, 3).map(s => `<button class="link-item" data-evx-abrir="${esc(s.e.it.id)}">${esc(s.e.it.nome)}</button> (${s.n} itens com prazo passado)`).join(", ")}${semInicio.length > 3 ? "…" : ""}. Marque o que já foi feito para os prazos ficarem certos.</span></div>` : ""}
+    ${semInicio.length ? `<div class="pnl-aviso">${icone("i-info", "p")}<span>${semInicio.length === 1 ? "Ainda sem nada marcado no checklist" : semInicio.length + " eventos e campanhas ainda sem nada marcado no checklist"}: ${semInicio.slice(0, 3).map(s => `<button class="link-item" data-evx-abrir="${esc(s.e.it.id)}">${esc(s.e.it.nome)}</button> (${s.n} itens com prazo passado)`).join(", ")}${semInicio.length > 3 ? "…" : ""}. Marque o que já foi feito para os prazos ficarem certos.</span></div>` : ""}
   </section>`;
 
-  // 3 · campanhas em andamento (no ar ou com briefing nos próximos 80 dias)
-  const camps = M.itens.filter(i => i.formato === "Campanha" && i.fim >= HOJE && i.ini <= somar(HOJE, 80) && i.statusData !== "cancelada");
+  // 3 · campanhas em andamento: etapas com check direto no card
+  const campsV = camps.filter(c => c.it.fim >= HOJE).sort((a, b) => a.it.ini - b.it.ini);
   const dm = DMx();
   const blocoC = `<section class="cartao c12 pnl-c"><div class="cab"><h2>Campanhas em andamento</h2><button class="btn texto" data-aba="campanhas">Todas as campanhas ${icone("i-dir", "p")}</button></div>
-    ${camps.length ? `<div class="pnl-camps">${camps.map(c => {
-      const est = estadoCampanha(c), noAr = HOJE >= c.ini, brief = utilAnterior(somar(c.ini, -70));
-      const abertas = dm ? dm.lista.filter(d => d.item_calendario === c.id && d.situacao === "ativa" && d.etapa !== "feito").length : 0;
-      const atras = est.real < est.previsto;
-      const temEtapas = est.etapas.some(et => et.ts.length);
-      return `<button class="pnl-camp" data-item="${esc(c.id)}"><span class="rotulo">${noAr ? `<span class="ok">● no ar</span> até ${fData(c.fim)}` : `começa ${quando(c.ini)}`}</span>
-        <b>${esc(c.nome)}</b>
-        ${temEtapas ? `<span class="etapas" aria-hidden="true">${est.etapas.map((et, k) => `<span class="${k < est.real ? "feita" : k === est.real ? (et.atrasada ? "atrasada" : "atual") : ""}"></span>`).join("")}</span>
-        <small>${atras ? `<span class="atraso">atrasada · </span>` : ""}etapa: ${esc(nomeEtapa(est, est.real))}</small>` : `<small class="sec">${noAr ? "em veiculação" : `briefing ${brief >= HOJE ? "até " + fSem(brief) : "deveria ter saído em " + fData(brief)}`}</small>`}
-        <small class="sec">${abertas ? plural(abertas, "demanda aberta", "demandas abertas") : "nenhuma demanda aberta"}</small></button>`; }).join("")}</div>` : `<p class="vazio">Nenhuma campanha no ar ou começando nos próximos 80 dias.</p>`}
+    ${campsV.length ? `<div class="pnl-camps">${campsV.map(c => {
+      const noAr = HOJE >= c.it.ini;
+      const fases = [...new Set(c.itens.map(x => x.fase))];
+      const abertas = dm ? dm.lista.filter(d => d.item_calendario === c.it.id && d.situacao === "ativa" && d.etapa !== "feito").length : 0;
+      const prox = c.itens.filter(x => !x.feito).slice(0, 2);
+      return `<div class="pnl-camp ${c.prog.atras ? "atr" : ""}">
+        <button class="pnl-camp-cab" data-evx-abrir="${esc(c.it.id)}"><span class="rotulo">${noAr ? `<span class="ok">● no ar</span> até ${fData(c.it.fim)}` : `começa ${quando(c.it.ini)}`}</span><b>${esc(c.it.nome)}</b></button>
+        <span class="etapas" style="grid-template-columns:repeat(${fases.length},minmax(0,1fr))" role="img" aria-label="${c.prog.f} de ${c.prog.n} etapas">${fases.map(fs => { const l = c.itens.filter(x => x.fase === fs); const ok = l.every(x => x.feito), atr = l.some(x => x.atrasado); return `<span class="${ok ? "feita" : atr ? "atrasada" : ""}" title="${esc(fs)}"></span>`; }).join("")}</span>
+        ${prox.length ? `<ul class="pnl-camp-l">${prox.map(x => `<li><label class="alvo"><input type="checkbox" class="marcar" data-evx-ck="${esc(x.id)}" data-evx-it="${esc(c.it.id)}" ${podeEditar() ? "" : "disabled"} aria-label="Concluir: ${esc(x.texto)}"></label><span><b>${esc(x.texto)}</b><small class="${x.atrasado ? "atraso" : "sec"}">${x.atrasado ? "atrasado desde " + fData(x.prazo) : "até " + fSem(x.prazo)}</small></span></li>`).join("")}</ul>` : `<p class="peq ok" style="margin:4px 0 0">Todas as etapas concluídas.</p>`}
+        <small class="sec">${abertas ? plural(abertas, "demanda aberta", "demandas abertas") : "nenhuma demanda aberta"}</small></div>`; }).join("")}</div>` : `<p class="vazio">Nenhuma campanha no ar ou começando nos próximos 100 dias.</p>`}
   </section>`;
 
   return `<div class="grade vista">${hero}${blocoEv}${blocoV}${blocoC}</div>`;
@@ -506,12 +515,19 @@ VISTAS.painel = vPainelNovo;
 
 /* ---------- interação ---------- */
 document.addEventListener("click", async ev => {
-  const b = ev.target.closest("[data-evx],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
+  const b = ev.target.closest("[data-evx],[data-evx-em-dia],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
   if(!b) return;
   const ds = b.dataset;
   if(ds.evx){ S.evx.sel = ds.evx; renderLeve(); if(matchMedia("(max-width: 900px)").matches) $("#evx-ficha")?.scrollIntoView({behavior: "smooth", block: "start"}); }
   else if(ds.evxFiltro){ S.evx.filtro = ds.evxFiltro; S.evx.sel = null; LS.set("evx-filtro", ds.evxFiltro); render(); }
   else if(ds.evxEnv){ S.evx.env = ds.evxEnv; S.evx.sel = null; LS.set("evx-env", ds.evxEnv); render(); }
+  else if(ds.evxEmDia){
+    const e = acharEv(ds.evxEmDia); if(!e) return; const f = await garantirFicha(e); if(!f) return;
+    const antes = f.checklist || [], agora = new Date().toISOString(); let n = 0;
+    const depois = antes.map(x => (!x.feito && prazoDe(e.it, +x.dias || 0) < HOJE) ? (n++, {...x, feito: true, feito_em: agora, feito_por: eu()}) : x);
+    await gravar(f, {checklist: depois}); redesenharAqui();
+    notificar(plural(n, "item marcado", "itens marcados") + " como feito", async () => { const g = EV.fichas.get(f.chave); await gravar(g, {checklist: antes}); redesenharAqui(); });
+  }
   else if(ds.evxApoio !== undefined){ S.evx.verApoio = true; renderLeve(); }
   else if(ds.evxAbrir){ abrirNoDialogo(ds.evxAbrir); }
   else if(ds.evxIr){ $("#dlg").close(); S.evx.sel = ds.evxIr; const it = M.porId[ds.evxIr]; if(it && it.fim < HOJE) S.evx.filtro = "realizados"; else S.evx.filtro = "proximos"; S.evx.env = "todos"; irPara("eventos"); }
@@ -703,6 +719,7 @@ li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
 .evx-dem-l{display:grid;grid-template-columns:minmax(0,1fr) auto 26px;gap:12px;align-items:center;width:100%;padding:10px 8px;border:0;border-radius:10px;background:none;text-align:left;color:inherit;cursor:pointer}
 .evx-dem-l:hover{background:var(--suave)}
 .evx-dlg{padding:32px}
+.evx-em-dia{min-height:30px;padding:4px 12px;margin-left:6px;font-size:13px;vertical-align:middle}
 .evx-pop{position:fixed;inset:auto auto 24px 50%;transform:translateX(-50%);margin:0;border:0;padding:0;background:none;overflow:visible;flex-direction:column;align-items:center;gap:8px}
 .evx-pop:popover-open{display:flex}
 .evx-desfazer{border:0;background:none;color:#0A84FF;font:600 14px/1 var(--f-texto);padding:4px 0 4px 8px;cursor:pointer}
@@ -741,11 +758,17 @@ li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
 .pnl-aviso{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,#FF9500 10%,var(--branco));font-size:13px}
 .pnl-aviso .ico{color:#FF9500;margin-top:2px;flex:none}
 .pnl-camps{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-.pnl-camp{display:flex;flex-direction:column;gap:4px;padding:16px;border:0;border-radius:16px;background:var(--suave);text-align:left;color:inherit;cursor:pointer;transition:transform .2s,box-shadow .2s,background .2s}
-.pnl-camp:hover{transform:translateY(-2px);box-shadow:var(--sombra-alta);background:var(--branco)}
-.pnl-camp b{font:600 16px/1.3 var(--f-titulo)}
+.pnl-camp{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:16px;background:var(--suave);min-width:0}
+.pnl-camp-cab{display:flex;flex-direction:column;gap:2px;border:0;background:none;padding:0;text-align:left;color:inherit;cursor:pointer}
+.pnl-camp-cab b{font:600 16px/1.3 var(--f-titulo)}
+.pnl-camp-cab:hover b{color:var(--madeira)}
 .pnl-camp small{font-size:12.5px}
-.pnl-camp .etapas{margin:6px 0 2px}
+.pnl-camp .etapas{margin:4px 0 2px}
+.pnl-camp-l{list-style:none;margin:0;padding:0}
+.pnl-camp-l li{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;margin-left:-6px}
+.pnl-camp-l .alvo{min-width:36px;min-height:36px}
+.pnl-camp-l b{display:block;font-weight:500;font-size:14px;line-height:1.3}
+.pnl-camp-l small{display:block;font-size:12px}
 @media (max-width:900px){
   .evx-col{position:static;max-height:none;padding:20px}
   .evx-lista{max-height:420px}
