@@ -41,9 +41,14 @@ const dataD = s => s ? lerData(String(s).slice(0, 10)) : null;
 const semAc = t => norm(t);
 const meta = it => (window.AGENDA_META || {})[it.id] || {};
 
+// compromissos da equipe que não são eventos (férias, folgas...): ficam fora, a não ser que tenham etiqueta
+const NAO_EVENTO = /\bf[eé]rias\b|\bfolga|day.?off|licen[cç]a|recesso|plant[aã]o|home.?office|atestado|aus[eê]ncia|\bausente|consulta m[eé]dica/i;
 function envAuto(it){
   const tg = meta(it).tag;
   if(tg && ENV_TAG[tg]) return ENV_TAG[tg];
+  if(NAO_EVENTO.test(it.nome)) return "fora";
+  // só no Google e sem etiqueta: entra apenas se for talk ou viagem (o resto é compromisso, até ganhar etiqueta)
+  if(/^G-/.test(it.id)) return ["Talk", "Viagem"].includes(it.formato) ? "alto" : "fora";
   if(it.formato === "Evento" && it.cat === "Agenda externa") return "baixo";
   return ENV_FMT[it.formato] || "fora";
 }
