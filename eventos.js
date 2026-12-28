@@ -437,7 +437,10 @@ function pendencias(evs, ate){
   const dm = DMx();
   if(dm) dm.lista.filter(d => d.situacao === "ativa" && d.etapa !== "feito").forEach(d => {
     if(d.prazo && dataD(d.prazo) <= ate && doPessoa(d.responsavel)) l.push({k: "dm", d, prazo: dataD(d.prazo), resp: d.responsavel});
-    (d.checklist || []).forEach(x => { if(!x.feito && x.prazo && dataD(x.prazo) <= ate && doPessoa(x.resp || d.responsavel)) l.push({k: "dmck", d, x, prazo: dataD(x.prazo), resp: x.resp || d.responsavel}); });
+    const fLig = d.item_calendario && M.porId[d.item_calendario] ? EV.fichas.get(chaveDe(M.porId[d.item_calendario])) : null;
+    const idsFicha = new Set(((fLig && fLig.checklist) || []).map(c => c.id));
+    (d.checklist || []).forEach(x => { if(idsFicha.has(x.id)) return;   // a mesma tarefa já está na ficha do evento: aparece uma vez só
+      if(!x.feito && x.prazo && dataD(x.prazo) <= ate && doPessoa(x.resp || d.responsavel)) l.push({k: "dmck", d, x, prazo: dataD(x.prazo), resp: x.resp || d.responsavel}); });
   });
   l.sort((a, b) => a.prazo - b.prazo);
   return {l, semInicio};
@@ -582,7 +585,7 @@ function vPainelNovo(){
   // 3 · campanhas em andamento: etapas com check direto no card
   const campsV = camps.filter(c => c.it.fim >= HOJE).sort((a, b) => a.it.ini - b.it.ini);
   const dm = DMx();
-  const blocoC = `<section class="cartao c12 pnl-c"><div class="cab"><h2>Campanhas em andamento</h2><button class="btn texto" data-aba="campanhas">Todas as campanhas ${icone("i-dir", "p")}</button></div>
+  const blocoC = `<section class="cartao c7 pnl-c"><div class="cab"><h2>Campanhas em andamento</h2><button class="btn texto" data-aba="campanhas">Todas as campanhas ${icone("i-dir", "p")}</button></div>
     ${campsV.length ? `<div class="pnl-camps">${campsV.map(c => {
       const noAr = HOJE >= c.it.ini;
       const fases = [...new Set(c.itens.map(x => x.fase))];
@@ -595,7 +598,7 @@ function vPainelNovo(){
         <small class="sec">${abertas ? plural(abertas, "demanda aberta", "demandas abertas") : "nenhuma demanda aberta"}</small></div>`; }).join("")}</div>` : `<p class="vazio">Nenhuma campanha no ar ou começando nos próximos 100 dias.</p>`}
   </section>`;
 
-  return `<div class="grade vista">${hero}${blocoCarga(sem)}${blocoEv}${blocoV}${blocoC}</div>`;
+  return `<div class="grade vista">${hero}${blocoCarga(sem)}${blocoEv}${blocoV}${blocoC}${blocoPrime()}</div>`;
 }
 
 /* ---------- abas: Eventos e Painel novos; "Hoje" entra no Painel ---------- */
@@ -745,6 +748,77 @@ document.addEventListener("submit", async ev => {
 });
 
 document.addEventListener("keydown", ev => { const g = ev.target.closest && ev.target.closest("[data-semana]"); if(g && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); abrirSemana(g.dataset.semana); } });
+
+/* ---------- Painel: Casapark Prime (premiações vigentes e quanto falta para fechar) ---------- */
+function blocoPrime(){
+  const P = M.itens.filter(i => i.cat === "Casapark Prime" && i.statusData !== "cancelada");
+  const pontuacao = P.filter(i => (i.formato === "Ciclo" || i.formato === "Premiação") && i.fim >= HOJE).sort((a, b) => a.ini - b.ini);
+  const vigentes = pontuacao.filter(i => i.ini <= HOJE), proximas = pontuacao.filter(i => i.ini > HOJE).slice(0, 2);
+  const apur = P.filter(i => i.formato === "Apuração" && i.ini >= HOJE).sort((a, b) => a.ini - b.ini)[0];
+  const viagem = P.filter(i => i.formato === "Viagem" && i.fim >= HOJE).sort((a, b) => a.ini - b.ini)[0];
+  const C = typeof CICLO_PRIME !== "undefined" ? CICLO_PRIME : null;
+  const barra = i => { const tot = Math.max(1, dif(i.ini, i.fim)), foi = Math.min(tot, Math.max(0, dif(i.ini, HOJE))), falta = dif(HOJE, i.fim);
+    return `<div class="pr-item"><div class="pr-l1"><b>${esc(i.nome)}</b><span class="pr-falta ${falta <= 15 ? "atencao" : ""}">${falta === 0 ? "fecha hoje" : falta === 1 ? "fecha amanhã" : "faltam <b>" + falta + "</b> dias"}</span></div>
+      <div class="barra ${falta <= 15 ? "alerta-b" : ""}" role="img" aria-label="${Math.round(100 * foi / tot)}% do período"><i style="width:${Math.round(100 * foi / tot)}%"></i></div>
+      <small class="sec">${fDataA(i.ini)} a ${fDataA(i.fim)}${i.formato === "Premiação" && C ? " · ganha " + esc(C.casaDecorada.criterio) : ""}</small></div>`; };
+  const prox = i => `<li><span>${esc(i.nome)}</span><small class="sec">começa ${quando(i.ini)}</small></li>`;
+  return `<section class="cartao c5 pnl-c pnl-prime"><div class="cab"><h2>Casapark Prime</h2><button class="btn texto" data-aba="prime">Abrir ${icone("i-dir", "p")}</button></div>
+    ${vigentes.length ? vigentes.map(barra).join("") : `<p class="vazio" style="padding-top:0">Nenhuma pontuação aberta hoje.</p>`}
+    ${C ? `<div class="pr-crit">${C.viagens.map(v => `<span><b>${esc(v.nome.replace("Viagem ", ""))}</b> ${esc(v.pontos)} pts + ${C.lojas} lojas</span>`).join("")}</div>` : ""}
+    <ul class="pr-lista">
+      ${apur ? `<li><span>${esc(apur.nome)}</span><small class="sec">${quando(apur.ini)}</small></li>` : ""}
+      ${proximas.map(prox).join("")}
+      ${viagem ? `<li><button class="link-item" data-evx-abrir="${esc(viagem.id)}">${esc(viagem.nome.replace(/\s*[–-]\s*Casapark Prime$/, ""))}</button><small class="sec">${dif(HOJE, viagem.ini) <= 0 ? "acontecendo" : quando(viagem.ini)}</small></li>` : ""}
+    </ul></section>`;
+}
+
+/* ---------- uma tarefa, um lugar: progresso e campanhas do sistema antigo passam a ler as fichas ---------- */
+const progressoAntes = progresso;
+progresso = function(it){
+  if(it && it.id && EV.ok && M && M.porId[it.id] === it && !FMT_CICLO.has(it.formato) && it.cat !== "Feriado"){
+    const e = montarEvento(it);
+    if(ehCampanha(it) || e.env !== "fora") return {feitas: e.prog.f, total: e.prog.n, pct: e.prog.pct, atrasadas: e.prog.atras};
+  }
+  return progressoAntes(it);
+};
+const estadoCampanhaAntes = estadoCampanha;
+estadoCampanha = function(it){
+  if(!EV.ok || !EV.modelos.campanha) return estadoCampanhaAntes(it);
+  const e = montarEvento(it);
+  const fases = [...new Set((e.base || []).map(x => x.fase))];
+  const nomes = M.etapas.filter(n => fases.includes(n)).concat(fases.filter(n => !M.etapas.includes(n)));
+  const etapas = nomes.map(nome => { const l = e.itens.filter(x => x.fase === nome);
+    const ts = l.map(x => ({idt: x.id, tarefa: x.texto, tipo: "etapa", prazo: x.prazo, status: x.feito ? "concluída" : "a fazer", aberta: !x.feito, atrasada: x.atrasado}));
+    return {nome, ts, prazo: l.length ? l[0].prazo : null, feitas: l.filter(x => x.feito).length, completa: l.length > 0 && l.every(x => x.feito), atrasada: l.some(x => x.atrasado)}; });
+  let real = etapas.findIndex(x => !x.completa); if(real === -1) real = etapas.length;
+  let previsto;
+  if(HOJE > it.fim) previsto = etapas.length; else if(HOJE >= it.ini) previsto = Math.max(0, etapas.findIndex(x => x.nome === "Veiculação"));
+  else { previsto = etapas.findIndex(x => x.prazo && x.prazo >= HOJE); if(previsto === -1) previsto = etapas.length - 1; }
+  const pecas = e.itens.map(x => ({status: x.feito ? "concluída" : "a fazer", atrasada: x.atrasado}));
+  const cont = {concluida: 0, andamento: 0, fazer: 0, atrasada: 0, cancelada: 0};
+  pecas.forEach(t => { if(t.status === "concluída") cont.concluida++; else if(t.atrasada) cont.atrasada++; else cont.fazer++; });
+  return {etapas, real, previsto, pecas, cont, ficha: e};
+};
+const cartaoCampanhaAntes = cartaoCampanha;
+cartaoCampanha = function(c){
+  if(!c.it || !c.ficha) return cartaoCampanhaAntes(c);
+  const e = c.ficha, it = c.it, d = dif(HOJE, it.ini);
+  const fase = HOJE > it.fim ? "encerrada" : HOJE >= it.ini ? "no ar" : "em preparação";
+  const dm = DMx(); const abertas = dm ? dm.lista.filter(x => x.item_calendario === it.id && x.situacao === "ativa" && x.etapa !== "feito").length : 0;
+  const atual = c.etapas[c.real];
+  let txt;
+  if(e.prog.atras) txt = `${plural(e.prog.atras, "item atrasado", "itens atrasados")}. ${e.prox ? `Próximo: “${esc(e.prox.texto)}”.` : ""}`;
+  else if(e.prox) txt = `Em dia. Próximo: “${esc(e.prox.texto)}”, ${quando(e.prox.prazo)}.`;
+  else txt = "Todas as etapas concluídas.";
+  return `<section class="cartao c4"><div class="cab" style="margin-bottom:8px"><span class="rotulo">${fase}</span>${pillData(it)}</div>
+    <h3><button class="link-item" data-item="${esc(it.id)}" style="font:inherit">${esc(c.nome)}</button></h3>
+    <p class="sec peq" style="margin:4px 0 0">${fPeriodo(it.ini, it.fim)} · ${d > 0 ? "começa " + quando(it.ini) : fase === "no ar" ? "termina " + quando(it.fim) : "terminou"}</p>
+    <div class="etapas" style="grid-template-columns:repeat(${c.etapas.length},minmax(0,1fr))" role="img" aria-label="Etapa atual: ${esc(atual ? atual.nome : "concluída")}">${c.etapas.map((et, k) => `<span class="${et.completa ? "feita" : et.atrasada ? "atrasada" : k === c.real ? "atual" : ""}" title="${esc(et.nome)}: ${et.feitas} de ${et.ts.length}"></span>`).join("")}</div>
+    <p style="margin:0">Etapa atual: <b>${esc(atual ? atual.nome : "Concluída")}</b></p>
+    <hr class="fina"><span class="rotulo">Checklist · ${e.prog.f} de ${e.prog.n}</span>${barraProg({pct: e.prog.pct}, e.prog.atras ? "alerta-b" : "")}
+    <p class="peq sec" style="margin:8px 0 0">${abertas ? plural(abertas, "demanda aberta", "demandas abertas") + " ligada" + (abertas > 1 ? "s" : "") : "Nenhuma demanda aberta ligada"}</p>
+    ${alerta(txt)}</section>`;
+};
 
 /* =====================================================================
    LINKS ÚTEIS · atalhos para entregas de fornecedores, pastas e ferramentas
@@ -937,6 +1011,20 @@ li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
 .evx-dlg .evx-topo{padding-right:40px}
 /* painel */
 .pnl-hero h2{font-size:38px}
+.pr-item+.pr-item{margin-top:14px}
+.pr-l1{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px}
+.pr-l1 b{font-weight:600}
+.pr-falta{font-size:13px;color:var(--concreto);white-space:nowrap}
+.pr-falta b{font:700 18px var(--f-titulo);color:var(--grafite)}
+.pr-falta.atencao b{color:#FF9500}
+.pnl-prime .barra{height:8px}
+.pnl-prime .barra i{background:#AF52DE}
+.pnl-prime .barra.alerta-b i{background:#FF9500}
+.pr-item small{display:block;margin-top:4px;font-size:12.5px}
+.pr-crit{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
+.pr-crit span{background:var(--suave);border-radius:999px;padding:5px 12px;font-size:12.5px}
+.pr-lista{list-style:none;margin:12px 0 0;padding:0}
+.pr-lista li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--suave);font-size:14px}
 .lk-grupo+.lk-grupo{margin-top:28px}
 .lk-g{font:600 15px/1.3 var(--f-titulo);margin:0 0 12px;color:var(--concreto);text-transform:uppercase;letter-spacing:.05em}
 .lk-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
