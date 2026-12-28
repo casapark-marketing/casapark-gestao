@@ -568,21 +568,48 @@ function calMensal(ano, mes){
   const g0 = inicioSemana(ini);
   const semanas = Math.ceil((dif(g0, fim) + 1) / 7);
   const its = itensCal(ini, fim);
-  const longos = its.filter(i => dif(i.ini, i.fim) >= 7);
+  // itens de 7 dias ou mais (campanhas, temporadas) viram faixas contínuas atravessando os dias, como no Google Agenda
+  const longos = its.filter(i => dif(i.ini, i.fim) >= 7).sort((a, b) => a.ini - b.ini || b.fim - a.fim);
   const curtos = its.filter(i => dif(i.ini, i.fim) < 7);
+  // em cada semana, cada faixa ganha uma "trilha" fixa para alinhar de um dia ao outro
+  const trilhas = [...Array(semanas)].map((_, w) => {
+    const s0 = somar(g0, w * 7), s6 = somar(s0, 6), t = [];
+    longos.filter(i => i.ini <= s6 && i.fim >= s0).forEach(i => {
+      const a = i.ini > s0 ? i.ini : s0, b = i.fim < s6 ? i.fim : s6;
+      let k = t.findIndex(x => x.fim < a); if(k === -1){ k = t.length; t.push({}); }
+      t[k] = {i, ini: a, fim: b};
+    });
+    return t.length;   // quantidade de trilhas da semana
+  });
+  const faixasDia = (d, w) => {
+    const s0 = somar(g0, w * 7), s6 = somar(s0, 6), slots = [];
+    const ocupado = [];
+    longos.filter(i => i.ini <= s6 && i.fim >= s0).forEach(i => {
+      const a = i.ini > s0 ? i.ini : s0;
+      let k = ocupado.findIndex(x => x < a); if(k === -1){ k = ocupado.length; ocupado.push(0); }
+      ocupado[k] = i.fim < s6 ? i.fim : s6;
+      if(i.ini <= d && i.fim >= d) slots[k] = i;
+    });
+    return [...Array(trilhas[w])].map((_, k) => {
+      const i = slots[k]; if(!i) return `<span class="faixa-cal vazia" aria-hidden="true"></span>`;
+      const ini = +d === +i.ini, fim = +d === +i.fim, rotulo = ini || d.getDay() === 1 || +d === +g0;
+      const resto = Math.min(dif(d, i.fim), dif(d, somar(s0, 6))) + 1;
+      const cor = corCat(i.cat);
+      return `<button class="faixa-cal ${ini ? "ini" : ""} ${fim ? "fim" : ""}" style="--c:${cor};--bg:${rgba(cor, .16)}" data-item="${esc(i.id)}" title="${esc(i.nome)} · ${esc(fPeriodo(i.ini, i.fim))}" ${rotulo ? "" : `tabindex="-1" aria-hidden="true"`}>${rotulo ? `<span style="width:calc(${resto} * (100% + 2 * var(--pad) + 1px) - 2 * var(--pad) - 6px)">${esc(i.nome)}</span>` : ""}</button>`;
+    }).join("");
+  };
   const cel = [...Array(semanas * 7)].map((_, k) => {
     const d = somar(g0, k); const fora = d.getMonth() !== mes;
     const f = M.feriados[chaveD(d)];
     const doDia = fora ? [] : curtos.filter(i => i.ini <= d && i.fim >= d);
     const max = 4;
     return `<div class="cel ${fora ? "outro" : ""} ${d.getDay() % 6 === 0 ? "fds" : ""} ${f && f.formato !== "Data comercial" && !fora ? "feriado" : ""} ${+d === +HOJE ? "hoje-d" : ""}">
-      <span class="dn">${d.getDate()}</span>${f && !fora ? `<span class="fer-nome">${esc(f.nome)}</span>` : ""}
+      <span class="dn">${d.getDate()}</span>${f && !fora ? `<span class="fer-nome">${esc(f.nome)}</span>` : ""}${faixasDia(d, Math.floor(k / 7))}
       ${doDia.slice(0, max).map(i => `<button class="chip ${CATS[i.cat]?.ext ? "ext" : ""} ${i.statusData === "a confirmar" ? "pend" : ""}" style="${estiloCat(i.cat)}" data-item="${esc(i.id)}" title="${esc(i.nome)}${i.hora ? " · " + i.hora : ""}">${i.hora ? `<span class="tab">${esc(i.hora)}</span> ` : ""}${esc(i.nome)}</button>`).join("")}
       ${doDia.length > max ? `<button class="btn texto peq" data-dia="${chaveD(d)}">+${doDia.length - max} itens</button>` : ""}</div>`;
   }).join("");
-  return `${longos.length ? `<div class="no-ar"><span class="rotulo">Em andamento no mês</span>${longos.map(i => `<button class="chip" style="${estiloCat(i.cat)};white-space:normal" data-item="${esc(i.id)}">${esc(i.nome)} · ${fPeriodo(i.ini, i.fim)}</button>`).join("")}</div>` : ""}
-    <div class="mes-grade">${["seg","ter","qua","qui","sex","sáb","dom"].map(s => `<div class="ds rotulo">${s}</div>`).join("")}${cel}</div>
-    <p class="peq sec nao-imprimir" style="margin:16px 0 0">Itens com contorno: data a confirmar. Para imprimir em A4 horizontal, use o botão Imprimir.</p>`;
+  return `<div class="mes-grade">${["seg","ter","qua","qui","sex","sáb","dom"].map(s => `<div class="ds rotulo">${s}</div>`).join("")}${cel}</div>
+    <p class="peq sec nao-imprimir" style="margin:16px 0 0">Faixas contínuas: campanhas e itens de uma semana ou mais. Itens com contorno: data a confirmar. Para imprimir em A4 horizontal, use o botão Imprimir.</p>`;
 }
 
 function cargaSemanal(ano){

@@ -178,7 +178,13 @@ tr.clicavel{cursor:pointer}
 /* calendário mensal */
 .mes-grade{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--areia);border-left:1px solid var(--areia);border-radius:12px;overflow:hidden}
 .mes-grade .ds{padding:8px;border-right:1px solid var(--areia);border-bottom:1px solid var(--areia);background:var(--suave);text-transform:capitalize}
-.mes-grade .cel{min-height:128px;padding:8px;border-right:1px solid var(--areia);border-bottom:1px solid var(--areia);min-width:0}
+.mes-grade .cel{--pad:8px;min-height:128px;padding:var(--pad);border-right:1px solid var(--areia);border-bottom:1px solid var(--areia);min-width:0}
+.faixa-cal{display:block;height:20px;margin:4px 0 0 calc(-1 * var(--pad));width:calc(100% + 2 * var(--pad) + 1px);padding:0 6px;border:0;background:var(--bg);color:var(--grafite);font-size:12px;line-height:20px;text-align:left;cursor:pointer;position:relative;transition:filter .15s}
+.faixa-cal.ini{margin-left:0;width:calc(100% + var(--pad) + 1px);border-left:3px solid var(--c);border-radius:6px 0 0 6px}
+.faixa-cal.fim{width:calc(100% + var(--pad));border-radius:0 6px 6px 0}.faixa-cal.ini.fim{width:100%;border-radius:6px}
+.faixa-cal span{display:block;position:relative;z-index:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.faixa-cal:hover{filter:brightness(.95)}.faixa-cal:focus-visible{outline:2px solid var(--madeira);outline-offset:1px;z-index:2}
+.faixa-cal.vazia{background:none;cursor:default;pointer-events:none}
 .mes-grade .cel.fds{background:#FAFAFC}
 .mes-grade .cel.outro{background:var(--papel);color:var(--pedra)}
 .mes-grade .cel.feriado{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(229,229,234,.7) 6px 7px)}
@@ -279,7 +285,8 @@ form.campos .larga{grid-column:span 2}
   .indicadores{grid-template-columns:1fr}
   .agir li{grid-template-columns:32px minmax(0,1fr)}
   .agir li .btn{grid-column:2;justify-self:start}
-  .mes-grade .cel{min-height:88px;padding:4px}
+  .mes-grade .cel{min-height:88px;--pad:4px}
+  .faixa-cal{font-size:11px;height:18px;line-height:18px}
   .mes-grade .chip{font-size:11px}
   form.campos{grid-template-columns:1fr}
   form.campos .larga{grid-column:span 1}
@@ -731,8 +738,8 @@ td .btn.texto{display:block;margin-left:auto;padding:4px 0}
 </svg>
 
 
-<script src="supabase.js?v=29"></script>
-<script src="config.js?v=29"></script>
-<script src="auth.js?v=29"></script>
+<script src="supabase.js?v=30"></script>
+<script src="config.js?v=30"></script>
+<script src="auth.js?v=30"></script>
 </body>
 </html>
