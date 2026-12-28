@@ -114,21 +114,41 @@ function prazoDe(it, dias){
   if(dias < 0) return proximoUtil(somar(it.fim, -dias));      // pós-evento: conta a partir do último dia
   return it.ini;
 }
+// campanhas: as etapas que já existiam no sistema antigo (com o que já foi marcado) viram o checklist inicial
+let _legado = {arq: null, linhas: null};
+function legadoCampanha(it){
+  if(typeof ARQUIVOS === "undefined" || typeof D === "undefined") return [];
+  if(_legado.arq !== ARQUIVOS){ _legado = {arq: ARQUIVOS, linhas: ARQUIVOS["base_gestao.csv"] ? lerCSV(ARQUIVOS["base_gestao.csv"]) : []}; }
+  let rows = _legado.linhas.filter(r => r.id_item === it.id).map(r => ({id: r.id_tarefa, area: r.area, etapa: r.etapa, fase: r.fase, regra: r.prazo_regra, prazo: r.prazo, tarefa: r.tarefa, tipo: r.tipo_tarefa, status: r.status_tarefa, resp: r.responsavel}));
+  if(!rows.length){
+    let mod = ((D && D.modelos) || {})[it.formato] || [];
+    if(it.campanha === "Natal") mod = mod.concat((D && D.natal_extra) || []);
+    rows = mod.map(([cod, area, regra, tarefa, tipo]) => ({id: it.id + "-" + cod, area, regra, tarefa: tarefa || it.nome, tipo, status: "a fazer"}));
+  }
+  const ovr = LS.get("status", {});
+  return rows.filter(r => r.tipo !== "registro").map(r => {
+    const st = String(ovr[r.id] || r.status || "a fazer").toLowerCase();
+    const pz = (r.regra && prazoPorRegra(r.regra, it.ini, it.fim)) || lerData(r.prazo || "");
+    return st === "cancelada" ? null : {id: r.id, texto: r.tarefa, fase: r.area || r.etapa || r.fase || "Etapas", dias: 0, data: pz ? chaveD(pz) : null, feito: st === "concluída", resp: r.resp || ""};
+  }).filter(Boolean);
+}
 function montarEvento(it){
   const chave = chaveDe(it), f = EV.fichas.get(chave) || null;
   const auto = envAuto(it);
   const env = ehCampanha(it) ? "alto" : ((f && f.envolvimento) || auto);
   const tAuto = tipoAuto(it, env);
   const tipo = (f && f.tipo && EV.modelos[f.tipo]) ? f.tipo : (EV.modelos[tAuto] ? tAuto : "outro");
-  const base = f ? (f.checklist || []) : ((EV.modelos[tipo] || {}).itens || []);
+  let base = f ? (f.checklist || []) : null;
+  if(!base && ehCampanha(it) && tipo === "campanha"){ const l = legadoCampanha(it); if(l.length) base = l; }
+  if(!base) base = (EV.modelos[tipo] || {}).itens || [];
   const itens = base.map(x => {
-    const prazo = prazoDe(it, +x.dias || 0);
+    const prazo = (x.data && dataD(x.data)) || prazoDe(it, +x.dias || 0);   // data escolhida à mão vale mais que a regra
     return {...x, feito: !!x.feito, prazo, atrasado: !x.feito && prazo < HOJE, d: dif(HOJE, prazo)};
   }).sort((a, b) => a.prazo - b.prazo || 0);
   const feitos = itens.filter(x => x.feito).length;
   const prog = {f: feitos, n: itens.length, pct: itens.length ? Math.round(100 * feitos / itens.length) : 0, atras: itens.filter(x => x.atrasado).length};
   const prox = itens.find(x => !x.feito);
-  return {it, chave, f, env, envAuto: auto, tipo, tipoAuto: tAuto, itens, prog, prox, resp: (f && f.responsavel) || it.resp || ""};
+  return {it, chave, f, env, envAuto: auto, tipo, tipoAuto: tAuto, base, itens, prog, prox, resp: (f && f.responsavel) || it.resp || ""};
 }
 function todosEventos(){
   if(!M) return [];
@@ -146,7 +166,7 @@ async function garantirFicha(e){
   if(e.f) return e.f;
   if(!podeEditar()){ notificar("Seu perfil é de leitura."); return null; }
   const linha = {chave: e.chave, nome: e.it.nome.slice(0, 200), data: chaveD(e.it.ini), data_fim: chaveD(e.it.fim), tipo: e.tipo,
-    checklist: ((EV.modelos[e.tipo] || {}).itens || []).map(x => ({...x, feito: false})), pos_evento: {}};
+    checklist: (e.base || []).map(x => ({...x, feito: !!x.feito})), pos_evento: {}};
   let r = await sb.from("eventos_ficha").insert(linha).select().single();
   if(r.error && r.error.code === "23505") r = await sb.from("eventos_ficha").select("*").eq("chave", e.chave).single();   // alguém criou ao mesmo tempo
   if(r.error){ notificar("Não foi possível salvar: " + r.error.message); return null; }
@@ -197,10 +217,12 @@ function quandoCurto(d){
   if(n < 0) return `${-n} dias atrás`;
   return `em ${n} dias`;
 }
-function linhaPrazo(x){
+function linhaPrazo(x, itId){
   if(x.feito) return `<span class="peq sec">${x.feito_por ? "feito por " + esc(x.feito_por.split(" ")[0]) : "feito"}${x.feito_em ? " · " + fData(new Date(x.feito_em)) : ""}</span>`;
   const cls = x.atrasado ? "atraso" : x.d <= 3 ? "atencao" : "sec";
-  return `<span class="peq tab ${cls}">${fSem(x.prazo)} · ${x.atrasado ? "atrasado " + plural(-x.d, "dia") : quandoCurto(x.prazo)}</span>`;
+  const txt = `${fSem(x.prazo)} · ${x.atrasado ? "atrasado " + plural(-x.d, "dia") : quandoCurto(x.prazo)}`;
+  if(!itId || !podeEditar()) return `<span class="peq tab ${cls}">${txt}</span>`;
+  return `<button type="button" class="evx-data peq tab ${cls}" data-evx-data="${esc(x.id)}" data-evx-it="${esc(itId)}" data-v="${chaveD(x.prazo)}" title="Mudar a data">${txt}${x.dataManual ? ` <span class="evx-data-m" title="data escolhida à mão">●</span>` : ""}</button>`;
 }
 function selResp(valor, attrs, cls = "evx-resp"){
   const nomes = [...new Set([...(M.equipe || []), ...(valor ? [valor] : [])])];
@@ -302,8 +324,9 @@ function fichaEvento(e, noDialogo){
   const qd = dItem > 0 ? (dItem === 1 ? "amanhã" : "faltam " + plural(dItem, "dia")) : (HOJE <= it.fim ? "acontecendo agora" : "realizado");
   const passou = it.fim < HOJE;
   const fases = [...new Set(e.itens.map(x => x.fase))];
-  // as fases na ordem em que vencem
-  fases.sort((a, b) => Math.min(...e.itens.filter(x => x.fase === a).map(x => +x.prazo)) - Math.min(...e.itens.filter(x => x.fase === b).map(x => +x.prazo)));
+  // as fases na ordem do modelo (a primeira vez que cada uma aparece no checklist)
+  const ordemF = [...new Set((e.base || []).map(x => x.fase))];
+  fases.sort((a, b) => ordemF.indexOf(a) - ordemF.indexOf(b));
   const corpoCk = fases.map(fase => {
     const l = e.itens.filter(x => x.fase === fase);
     const pf = {f: l.filter(x => x.feito).length, n: l.length};
@@ -315,10 +338,10 @@ function fichaEvento(e, noDialogo){
         <span class="evx-fase-n tab peq ${atr ? "atraso" : pf.f === pf.n ? "ok" : "sec"}">${pf.f}/${pf.n}</span></div>
       <ul class="evx-ck">${l.map(x => `<li class="${x.feito ? "feito" : ""} ${x.atrasado ? "atrasado" : ""}">
           <label class="alvo"><input type="checkbox" class="marcar" data-evx-ck="${esc(x.id)}" data-evx-it="${esc(it.id)}" ${x.feito ? "checked" : ""} ${ed ? "" : "disabled"} aria-label="Concluir: ${esc(x.texto)}"></label>
-          <div class="evx-ck-t"><span class="t-nome">${esc(x.texto)}</span>${linhaPrazo(x)}</div>
+          <div class="evx-ck-t"><span class="t-nome">${esc(x.texto)}</span>${linhaPrazo(x, it.id)}</div>
           <div class="evx-ck-d">${selResp(x.resp || "", `data-evx-resp-item="${esc(x.id)}" data-evx-it="${esc(it.id)}"`)}${ed ? `<button class="evx-x" data-evx-del="${esc(x.id)}" data-evx-it="${esc(it.id)}" aria-label="Remover item" title="Remover item">×</button>` : ""}</div>
         </li>`).join("")}</ul>
-      ${ed ? `<form class="evx-add" data-evx-add="${esc(fase)}" data-evx-it="${esc(it.id)}" data-evx-dias="${ultimoDias}"><span class="evx-add-ico" aria-hidden="true">+</span><input name="t" placeholder="Adicionar item em ${esc(fase)}" aria-label="Novo item em ${esc(fase)}" autocomplete="off" maxlength="160"></form>` : ""}
+      ${ed ? `<form class="evx-add" data-evx-add="${esc(fase)}" data-evx-it="${esc(it.id)}" data-evx-dias="${ultimoDias}"><span class="evx-add-ico" aria-hidden="true">+</span><input name="t" placeholder="Adicionar item em ${esc(fase)}" aria-label="Novo item em ${esc(fase)}" autocomplete="off" maxlength="160"><input type="date" name="d" aria-label="Data do novo item (opcional)" title="Data (opcional)"><button class="btn peq" type="submit">Adicionar</button></form>` : ""}
     </div>`;
   }).join("");
   let leitura;
@@ -376,10 +399,10 @@ function abrirNoDialogo(id){
   const e = acharEv(id); if(!e) return;
   const d = $("#dlg");
   $("#dlg-corpo").innerHTML = `<div class="evx-dlg">${fichaEvento(e, true)}</div>`;
-  d.dataset.evx = id; d.dataset.aberto = id; d.dataset.tarefa = "";
+  d.dataset.evx = id; d.dataset.aberto = id; d.dataset.tarefa = ""; delete d.dataset.semana;
   if(!d.open) d.showModal();
 }
-$("#dlg").addEventListener("close", () => { delete $("#dlg").dataset.evx; if(EV.pendente || ["eventos", "painel"].includes(S.aba)) renderLeve(); });
+$("#dlg").addEventListener("close", () => { delete $("#dlg").dataset.evx; delete $("#dlg").dataset.semana; if(EV.pendente || ["eventos", "painel"].includes(S.aba)) renderLeve(); });
 const abrirItemAntes = abrirItem;
 abrirItem = function(id){
   const it = M && M.porId[id];
@@ -395,32 +418,62 @@ abrirItem = function(id){
   abrirItemAntes(id);
 };
 // outra tela vai ocupar o diálogo (ficha de demanda): a ficha do evento deixa de ser redesenhada nele
-document.addEventListener("click", ev => { if(ev.target.closest && ev.target.closest("[data-dm],[data-dm-do-item],[data-dm-nova],[data-kt],[data-k-dia]")) delete $("#dlg").dataset.evx; }, true);
+document.addEventListener("click", ev => { if(ev.target.closest && ev.target.closest("[data-dm],[data-dm-do-item],[data-dm-nova],[data-kt],[data-k-dia]")){ delete $("#dlg").dataset.evx; delete $("#dlg").dataset.semana; } }, true);
 
 /* =====================================================================
    PAINEL · próximos eventos, o que vence nesta semana, campanhas
    ===================================================================== */
 function doPessoa(resp){ return S.pessoa === "todos" || (S.pessoa === "sem" ? !resp : resp === S.pessoa); }
-function venceSemana(evs){
-  const lim = somar(HOJE, 7), l = [], semInicio = [];
+// tudo o que está pendente até uma data: itens de checklist (eventos e campanhas), demandas e itens do checklist das demandas
+function pendencias(evs, ate){
+  const l = [], semInicio = [];
   for(const e of evs){
     if(e.it.fim < somar(HOJE, -14)) continue;
-    if(e.env === "baixo" && !e.f) continue;          // só apoio: entra aqui quando alguém começa a usar o checklist
-    const abertos = e.itens.filter(x => !x.feito && x.prazo <= lim);
-    if(!e.f){
-      const velhos = abertos.filter(x => x.prazo < HOJE);
-      if(velhos.length && doPessoa(e.resp)) semInicio.push({e, n: velhos.length});
-      abertos.filter(x => x.prazo >= HOJE).forEach(x => { if(doPessoa(x.resp || e.resp)) l.push({k: "ck", e, x, prazo: x.prazo, resp: x.resp || e.resp}); });
-    } else abertos.forEach(x => { if(doPessoa(x.resp || e.resp)) l.push({k: "ck", e, x, prazo: x.prazo, resp: x.resp || e.resp}); });
+    if(e.env === "baixo" && !e.f) continue;          // só apoio: entra quando alguém começa a usar o checklist
+    const abertos = e.itens.filter(x => !x.feito && x.prazo <= ate);
+    if(!e.f){ const velhos = abertos.filter(x => x.prazo < HOJE); if(velhos.length && doPessoa(e.resp)) semInicio.push({e, n: velhos.length}); }
+    abertos.forEach(x => { if(!e.f && x.prazo < HOJE) return; if(doPessoa(x.resp || e.resp)) l.push({k: "ck", e, x, prazo: x.prazo, resp: x.resp || e.resp}); });
   }
   const dm = DMx();
-  if(dm) dm.lista.filter(d => d.situacao === "ativa" && d.etapa !== "feito" && d.prazo && dataD(d.prazo) <= lim && doPessoa(d.responsavel))
-    .forEach(d => l.push({k: "dm", d, prazo: dataD(d.prazo), resp: d.responsavel}));
+  if(dm) dm.lista.filter(d => d.situacao === "ativa" && d.etapa !== "feito").forEach(d => {
+    if(d.prazo && dataD(d.prazo) <= ate && doPessoa(d.responsavel)) l.push({k: "dm", d, prazo: dataD(d.prazo), resp: d.responsavel});
+    (d.checklist || []).forEach(x => { if(!x.feito && x.prazo && dataD(x.prazo) <= ate && doPessoa(x.resp || d.responsavel)) l.push({k: "dmck", d, x, prazo: dataD(x.prazo), resp: x.resp || d.responsavel}); });
+  });
   l.sort((a, b) => a.prazo - b.prazo);
   return {l, semInicio};
 }
+const venceSemana = evs => pendencias(evs, somar(HOJE, 7));
+// carga por semana (atrasados contam na semana atual) e os eventos/campanhas que começam em cada uma
+function cargaSemanas(evs, n){
+  const s0 = inicioSemana(HOJE);
+  const sem = [...Array(n)].map((_, k) => ({k, a: somar(s0, 7 * k), b: somar(s0, 7 * k + 6), ev: 0, dm: 0, itens: [], marcos: []}));
+  pendencias(evs, somar(s0, 7 * n - 1)).l.forEach(v => {
+    const k = v.prazo < s0 ? 0 : Math.floor(dif(s0, v.prazo) / 7); if(k < 0 || k >= n) return;
+    if(v.k === "ck") sem[k].ev++; else sem[k].dm++; sem[k].itens.push(v);
+  });
+  evs.filter(e => e.env !== "baixo" || ehCampanha(e.it)).forEach(e => { const k = Math.floor(dif(s0, e.it.ini) / 7); if(k >= 0 && k < n && !sem[k].marcos.includes(e)) sem[k].marcos.push(e); });
+  const tot = sem.map(x => x.ev + x.dm), media = tot.reduce((a, b) => a + b, 0) / n;
+  const corte = Math.max(6, Math.round(media * 1.5));
+  sem.forEach(x => { x.tot = x.ev + x.dm; x.pesada = x.tot >= corte; });
+  return sem;
+}
+async function marcarItemDemanda(id, itemId, feito){
+  const dm = DMx(); const d = dm && dm.lista.find(x => x.id === id); if(!d) return;
+  if(!podeEditar()){ notificar("Seu perfil é de leitura."); return; }
+  const antes = d.checklist || [];
+  d.checklist = antes.map(x => x.id === itemId ? {...x, feito} : x);
+  const r = await sb.from("demandas").update({checklist: d.checklist}).eq("id", id).select().single();
+  if(r.error){ d.checklist = antes; notificar("Não foi possível salvar: " + r.error.message); }
+  else { Object.assign(d, r.data); if(feito) notificar("Feito ✓"); }
+  redesenharAqui();
+}
 function linhaVence(v){
   const atras = v.prazo < HOJE;
+  if(v.k === "dmck"){
+    const d = v.d, x = v.x;
+    return `<li class="pnl-v"><label class="alvo"><input type="checkbox" class="marcar" data-dmck="${d.id}" data-dmck-item="${esc(x.id)}" ${podeEditar() ? "" : "disabled"} aria-label="Concluir: ${esc(x.t)}"></label>
+      <button class="pnl-v-t" data-dm="${d.id}"><b>${esc(x.t)}</b><small>Demanda: ${esc(d.titulo)}${atras ? ` · <span class="atraso">atrasado ${plural(-dif(HOJE, v.prazo), "dia")}</span>` : ""}</small></button>${avatar(v.resp)}</li>`;
+  }
   if(v.k === "dm"){
     const d = v.d, et = {a_fazer: "a fazer", fazendo: "fazendo", em_aprovacao: "em aprovação"}[d.etapa] || d.etapa;
     return `<li class="pnl-v"><span class="pnl-tag" title="Demanda">${icone("i-kanban", "p")}</span>
@@ -443,6 +496,47 @@ function cartaoEvento(e){
       <small class="pnl-ev-p">${e.prog.atras ? `<span class="atraso">${plural(e.prog.atras, "item atrasado", "itens atrasados")}${e.f ? "" : " · checklist não iniciado"}</span>` : e.prox ? `Próximo: ${esc(e.prox.texto)} · ${fData(e.prox.prazo)}` : `<span class="ok">checklist completo</span>`}</small></span>
     <span class="pnl-ev-a">${anelP(e.prog)}</span></button>`;
 }
+const COR_EV = "#007AFF", COR_DM = "#AF52DE", COR_PESADA = "#FF9500";
+const nomeCurto = n => { const t = String(n).replace(/\s*[–-]\s*Casapark Prime$/i, "").replace(/^Casapark\s+/i, ""); return t.length > 16 ? t.slice(0, 15).trim() + "…" : t; };
+function blocoCarga(sem){
+  const W = 1000, H = 250, pb = 58, pt = 26, esq = 34, n = sem.length, bw = (W - esq) / n;
+  const mx = Math.max(6, ...sem.map(x => x.tot)), passo = mx > 40 ? 10 : mx > 16 ? 5 : 2, topo = Math.ceil(mx / passo) * passo;
+  const y = v => H - pb - (v / topo) * (H - pb - pt);
+  const grades = [...Array(Math.floor(topo / passo) + 1)].map((_, i) => i * passo).map(v => `<line class="grade-l" x1="${esq}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="eixo" x="${esq - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("");
+  const barras = sem.map((x, k) => {
+    const cx = esq + k * bw, w = bw * .56, x0 = cx + (bw - w) / 2;
+    const segs = [[x.ev, COR_EV], [x.dm, COR_DM]].filter(q => q[0]); let base = 0;
+    const r = segs.map(([v, cor], j) => { const y1 = y(base + v), h = y(base) - y1; base += v; return `<rect class="${EV.animouCarga ? "" : "cresce"}" style="animation-delay:${k * 40}ms" x="${x0}" y="${y1}" width="${w}" height="${Math.max(h - 1.5, 1)}" rx="${j === segs.length - 1 ? 6 : 1.5}" fill="${cor}"/>`; }).join("");
+    const rot = k === 0 ? "esta semana" : fData(x.a);
+    const marco = x.marcos.length ? nomeCurto(x.marcos[0].it.nome) + (x.marcos.length > 1 ? " +" + (x.marcos.length - 1) : "") : "";
+    return `<g class="pnl-sem" data-semana="${k}" role="button" tabindex="0" aria-label="Semana de ${fData(x.a)}: ${plural(x.tot, "entrega")}${x.pesada ? ", semana pesada" : ""}">
+      <rect class="pnl-sem-alvo" x="${cx + 2}" y="${pt - 22}" width="${bw - 4}" height="${H - pt + 20}" rx="10"/>
+      ${r}${x.tot ? `<text class="pnl-sem-n ${x.pesada ? "pesada" : ""}" x="${x0 + w / 2}" y="${y(x.tot) - 8}" text-anchor="middle">${x.tot}${x.pesada ? " ▲" : ""}</text>` : ""}
+      <text class="eixo ${k === 0 ? "forte" : ""}" x="${x0 + w / 2}" y="${H - pb + 20}" text-anchor="middle">${rot}</text>
+      ${marco ? `<text class="pnl-sem-m" x="${x0 + w / 2}" y="${H - pb + 38}" text-anchor="middle">${esc(marco)}</text>` : ""}</g>`;
+  }).join("");
+  const pesadas = sem.filter(x => x.pesada), pior = [...sem].sort((a, b) => b.tot - a.tot)[0];
+  let leitura;
+  if(!pior || !pior.tot) leitura = "Nenhuma entrega com data nas próximas semanas.";
+  else if(pesadas.length){
+    const p = pesadas.sort((a, b) => b.tot - a.tot)[0];
+    const prox = sem.find(x => x.k > p.k && x.marcos.length) || sem.find(x => x.k >= p.k && x.marcos.length);
+    leitura = `<b>Semana pesada: ${p.k === 0 ? "esta semana" : "a de " + fData(p.a)}</b>, com ${plural(p.tot, "entrega")}${p.marcos.length ? ` (começa ${esc(p.marcos[0].it.nome)})` : prox ? ` antes de ${esc(prox.marcos[0].it.nome)} (${fData(prox.marcos[0].it.ini)})` : ""}. Vale adiantar o que der nas semanas anteriores.${pesadas.length > 1 ? ` Outras semanas acima do normal: ${pesadas.slice(1).map(x => fData(x.a)).join(", ")}.` : ""}`;
+  } else leitura = `Carga equilibrada. A semana mais cheia é ${pior.k === 0 ? "esta" : "a de " + fData(pior.a)}, com ${plural(pior.tot, "entrega")}.`;
+  setTimeout(() => { EV.animouCarga = true; }, 50);   // a animação das barras só na primeira vez
+  return `<section class="cartao c12 pnl-c pnl-carga"><div class="cab"><h2>Carga das próximas semanas</h2><div class="legenda-g"><span><i style="background:${COR_EV}"></i>Checklists de eventos e campanhas</span><span><i style="background:${COR_DM}"></i>Demandas</span><span class="peq sec">Clique numa semana para ver tudo</span></div></div>
+    <svg class="svg-g" viewBox="0 0 ${W} ${H}" role="img" aria-label="Entregas por semana">${grades}${barras}</svg>${alerta(leitura)}</section>`;
+}
+function abrirSemana(k){
+  const evs = [...todosEventos(), ...campanhasAtivas()], sem = cargaSemanas(evs, 8), x = sem[+k]; if(!x) return;
+  const grupos = {}; x.itens.forEach(v => { const g = grupoDia(v.prazo); (grupos[g] ||= []).push(v); });
+  const d = $("#dlg"); delete d.dataset.evx; d.dataset.semana = k; d.dataset.aberto = ""; d.dataset.tarefa = "";
+  $("#dlg-corpo").innerHTML = `<div class="evx-dlg"><span class="rotulo">${+k === 0 ? "Esta semana (com o que está atrasado)" : "Semana"}</span>
+    <h2 class="evx-h" style="padding-right:40px">${fData(x.a)} a ${fData(x.b)} · ${plural(x.tot, "entrega")}${x.pesada ? ` <span class="pill atencao">semana pesada</span>` : ""}</h2>
+    ${x.marcos.length ? `<div class="pnl-apoio" style="border:0;margin-top:12px;padding:0"><span class="rotulo">Começam nesta semana</span><div>${x.marcos.map(e => `<button class="pnl-chip" data-evx-abrir="${esc(e.it.id)}">${esc(e.it.nome)} <small class="tab">${fData(e.it.ini)}</small></button>`).join("")}</div></div>` : ""}
+    <div style="margin-top:20px">${Object.entries(grupos).map(([g, l]) => `<div class="pnl-dia ${g === "Atrasado" ? "atr" : g === "Hoje" ? "hj" : ""}"><span class="rotulo">${esc(g)}</span><ul>${l.map(linhaVence).join("")}</ul></div>`).join("") || `<p class="vazio">Nada com data nesta semana.</p>`}</div></div>`;
+  if(!d.open) d.showModal();
+}
 function vPainelNovo(){
   if(!EV.ok) return `<div class="vista"><section class="cartao"><p class="vazio">${EV.erro ? "Não foi possível carregar os eventos: " + esc(EV.erro) : "Carregando…"}</p></section></div>`;
   const evs = todosEventos();
@@ -451,6 +545,8 @@ function vPainelNovo(){
   const principais = prox.filter(e => e.env !== "baixo"), apoio = prox.filter(e => e.env === "baixo");
   const camps = campanhasAtivas();
   const {l: vence, semInicio} = venceSemana([...evs, ...camps]);
+  const sem = cargaSemanas([...evs, ...camps], 8);
+  const pesada = sem.filter(x => x.pesada && x.k > 0).sort((a, b) => b.tot - a.tot)[0];
   const atrasados = vence.filter(v => v.prazo < HOJE).length;
   const hr = new Date().getHours(); const saud = hr < 12 ? "Bom dia" : hr < 18 ? "Boa tarde" : "Boa noite";
   const nome = S.pessoa !== "todos" && S.pessoa !== "sem" ? S.pessoa.split(" ")[0] : (eu() || "").split(" ")[0];
@@ -459,6 +555,7 @@ function vPainelNovo(){
   const resumo = [
     vence.length ? `<b>${plural(vence.length, "coisa vence", "coisas vencem")}</b> até ${fSem(somar(HOJE, 7))}${atrasados ? `, ${atrasados} já ${atrasados === 1 ? "atrasada" : "atrasadas"}` : ""}` : "<b>Nada vence nos próximos 7 dias</b>",
     p1 ? `próximo evento: <b>${esc(p1.it.nome)}</b> ${dif(HOJE, p1.it.ini) <= 0 ? "acontecendo agora" : quando(p1.it.ini)}` : "",
+    pesada ? `semana pesada a partir de <b>${fData(pesada.a)}</b> (${plural(pesada.tot, "entrega")})` : "",
   ].filter(Boolean).join(" · ") + ".";
   const hero = `<section class="hero pnl-hero"><div><span class="hero-eyebrow"><span class="logo-cp" role="img" aria-label="Casapark"></span>Marketing</span><h2>${saud}${nome ? ", " + esc(nome) : ""}.</h2><p>${resumo}</p>
       <div class="linha">${podeEditar() ? `<button class="btn" data-dm-nova>${icone("i-mais", "p")}Nova demanda</button>` : ""}<button class="btn vidro" data-aba="eventos">${icone("i-evento", "p")}Eventos</button><button class="btn vidro" data-k-abrir>${icone("i-busca", "p")}Buscar</button></div></div>
@@ -498,7 +595,7 @@ function vPainelNovo(){
         <small class="sec">${abertas ? plural(abertas, "demanda aberta", "demandas abertas") : "nenhuma demanda aberta"}</small></div>`; }).join("")}</div>` : `<p class="vazio">Nenhuma campanha no ar ou começando nos próximos 100 dias.</p>`}
   </section>`;
 
-  return `<div class="grade vista">${hero}${blocoEv}${blocoV}${blocoC}</div>`;
+  return `<div class="grade vista">${hero}${blocoCarga(sem)}${blocoEv}${blocoV}${blocoC}</div>`;
 }
 
 /* ---------- abas: Eventos e Painel novos; "Hoje" entra no Painel ---------- */
@@ -515,16 +612,24 @@ VISTAS.painel = vPainelNovo;
 
 /* ---------- interação ---------- */
 document.addEventListener("click", async ev => {
-  const b = ev.target.closest("[data-evx],[data-evx-em-dia],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
+  const b = ev.target.closest("[data-evx],[data-evx-em-dia],[data-evx-data],[data-dmck-abrir],[data-semana],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
   if(!b) return;
   const ds = b.dataset;
   if(ds.evx){ S.evx.sel = ds.evx; renderLeve(); if(matchMedia("(max-width: 900px)").matches) $("#evx-ficha")?.scrollIntoView({behavior: "smooth", block: "start"}); }
   else if(ds.evxFiltro){ S.evx.filtro = ds.evxFiltro; S.evx.sel = null; LS.set("evx-filtro", ds.evxFiltro); render(); }
   else if(ds.evxEnv){ S.evx.env = ds.evxEnv; S.evx.sel = null; LS.set("evx-env", ds.evxEnv); render(); }
+  else if(ds.evxData){
+    const inp = document.createElement("input"); inp.type = "date"; inp.value = ds.v; inp.className = "evx-data-in";
+    inp.dataset.evxDataIn = ds.evxData; inp.dataset.evxIt = ds.evxIt; inp.setAttribute("aria-label", "Nova data do item");
+    b.replaceWith(inp); inp.focus(); try { inp.showPicker(); } catch(e){}
+    inp.addEventListener("blur", () => setTimeout(() => { if(inp.isConnected && !inp.dataset.salvo) redesenharAqui(); }, 150));
+  }
+  else if(ds.semana){ abrirSemana(ds.semana); }
+  else if(ds.dmckAbrir){ const dm = DMx(); if(dm){ const bt = document.createElement("button"); bt.dataset.dm = ds.dmckAbrir; bt.hidden = true; document.body.appendChild(bt); bt.click(); bt.remove(); } }
   else if(ds.evxEmDia){
     const e = acharEv(ds.evxEmDia); if(!e) return; const f = await garantirFicha(e); if(!f) return;
     const antes = f.checklist || [], agora = new Date().toISOString(); let n = 0;
-    const depois = antes.map(x => (!x.feito && prazoDe(e.it, +x.dias || 0) < HOJE) ? (n++, {...x, feito: true, feito_em: agora, feito_por: eu()}) : x);
+    const depois = antes.map(x => (!x.feito && ((x.data && dataD(x.data)) || prazoDe(e.it, +x.dias || 0)) < HOJE) ? (n++, {...x, feito: true, feito_em: agora, feito_por: eu()}) : x);
     await gravar(f, {checklist: depois}); redesenharAqui();
     notificar(plural(n, "item marcado", "itens marcados") + " como feito", async () => { const g = EV.fichas.get(f.chave); await gravar(g, {checklist: antes}); redesenharAqui(); });
   }
@@ -552,15 +657,28 @@ document.addEventListener("click", async ev => {
     await gravar(e.f, {}, {pos: {[ds.evxLinDel]: l}}); redesenharAqui();
   }
 });
-const redesenharAqui = () => { if($("#dlg").open && $("#dlg").dataset.evx) abrirNoDialogo($("#dlg").dataset.evx); else renderLeve(); };
+const redesenharAqui = () => {
+  const d = $("#dlg");
+  if(d.open && d.dataset.evx) abrirNoDialogo(d.dataset.evx);
+  else if(d.open && d.dataset.semana !== undefined){ abrirSemana(d.dataset.semana); renderLeve(); }
+  else renderLeve();
+};
 document.addEventListener("change", async ev => {
   const t = ev.target;
   if(t.matches("[data-evx-ck]")){
     const li = t.closest("li"); if(li) li.classList.toggle("feito", t.checked);
     await marcarItem(t.dataset.evxIt, t.dataset.evxCk, t.checked);
-    if($("#dlg").open && $("#dlg").dataset.evx) abrirNoDialogo($("#dlg").dataset.evx);
+    redesenharAqui();
     if(t.checked) notificar("Feito ✓");
   }
+  else if(t.matches("[data-evx-data-in]")){
+    if(!t.value) return;
+    t.dataset.salvo = "1";
+    const e = acharEv(t.dataset.evxIt); if(!e) return; const f = await garantirFicha(e); if(!f) return;
+    await gravar(f, {}, {item: t.dataset.evxDataIn, campos: {data: t.value, dataManual: true}}); redesenharAqui();
+    notificar("Data alterada para " + fSem(lerData(t.value)));
+  }
+  else if(t.matches("[data-dmck]")){ marcarItemDemanda(t.dataset.dmck, t.dataset.dmckItem, t.checked); }
   else if(t.matches("[data-evx-resp-item]")){
     const e = acharEv(t.dataset.evxIt); if(!e) return; const f = await garantirFicha(e); if(!f) return;
     await gravar(f, {}, {item: t.dataset.evxRespItem, campos: {resp: t.value || null}}); redesenharAqui();
@@ -620,11 +738,103 @@ document.addEventListener("submit", async ev => {
   const fm = ev.target; if(!fm.matches("[data-evx-add]")) return; ev.preventDefault();
   const txt = (fm.t.value || "").trim(); if(!txt) return;
   const e = acharEv(fm.dataset.evxIt); if(!e) return; const f = await garantirFicha(e); if(!f) return;
-  const novo = {id: "n" + Date.now().toString(36), texto: txt.slice(0, 160), fase: fm.dataset.evxAdd, dias: +fm.dataset.evxDias || 0, feito: false};
+  const novo = {id: "n" + Date.now().toString(36), texto: txt.slice(0, 160), fase: fm.dataset.evxAdd, dias: +fm.dataset.evxDias || 0, feito: false, ...(fm.d && fm.d.value ? {data: fm.d.value, dataManual: true} : {})};
   await gravar(f, {checklist: [...(f.checklist || []), novo]});
   const fase = fm.dataset.evxAdd; redesenharAqui();
   setTimeout(() => { const n = $$("[data-evx-add]").find(x => x.dataset.evxAdd === fase); if(n) n.t.focus(); }, 30);
 });
+
+document.addEventListener("keydown", ev => { const g = ev.target.closest && ev.target.closest("[data-semana]"); if(g && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); abrirSemana(g.dataset.semana); } });
+
+/* =====================================================================
+   LINKS ÚTEIS · atalhos para entregas de fornecedores, pastas e ferramentas
+   Tabela "links_uteis" no Supabase (equipe edita; só links https).
+   ===================================================================== */
+const LK = {lista: [], ok: false, erro: null, q: "", editando: null};
+async function carregarLinks(){
+  const r = await sb.from("links_uteis").select("*").order("ordem").order("titulo");
+  if(r.error){ LK.erro = r.error.message; return; }
+  LK.lista = r.data || []; LK.ok = true; LK.erro = null;
+}
+carregarLinks().then(() => { if(S.aba === "links") render(); });
+sb.channel("links-equipe").on("postgres_changes", {event: "*", schema: "public", table: "links_uteis"}, ev => {
+  if(ev.eventType === "DELETE") LK.lista = LK.lista.filter(x => x.id !== ev.old.id);
+  else { const i = LK.lista.findIndex(x => x.id === ev.new.id); if(i >= 0) LK.lista[i] = ev.new; else LK.lista.push(ev.new); }
+  if(S.aba === "links" && !$("#dlg").open && !ocupado()) render();
+}).subscribe();
+const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch(e){ return ""; } };
+const GRUPOS_SUG = ["Fornecedores", "Agência", "Fotos e vídeos", "Pastas e documentos", "Ferramentas", "Redes sociais"];
+function vLinks(){
+  if(LK.erro) return `<section class="cartao"><h2>Não foi possível carregar os links</h2><p class="sec">${esc(LK.erro)}</p></section>`;
+  if(!LK.ok) return `<section class="cartao"><p class="vazio">Carregando…</p></section>`;
+  const ed = podeEditar(), q = semAc(LK.q);
+  const l = LK.lista.filter(x => !q || semAc(x.titulo + " " + (x.grupo || "") + " " + (x.descricao || "") + " " + dominio(x.url)).includes(q));
+  const grupos = {}; l.forEach(x => { (grupos[x.grupo || "Outros"] ||= []).push(x); });
+  const nomes = Object.keys(grupos).sort((a, b) => (a === "Outros") - (b === "Outros") || a.localeCompare(b));
+  const cartao = x => `<div class="lk-card"><a class="lk-a" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">
+      <span class="lk-ini" style="background:${corAv(x.titulo)}">${esc((x.titulo || "?").trim()[0].toUpperCase())}</span>
+      <span class="lk-t"><b>${esc(x.titulo)}</b>${x.descricao ? `<small>${esc(x.descricao)}</small>` : ""}<small class="lk-dom">${esc(dominio(x.url))} ↗</small></span></a>
+      ${ed ? `<button class="lk-ed" data-lk-editar="${x.id}" aria-label="Editar ${esc(x.titulo)}" title="Editar">✎</button>` : ""}</div>`;
+  const corpo = LK.lista.length ? (nomes.map(g => `<section class="lk-grupo"><h2 class="lk-g">${esc(g)} <span class="peq sec">${grupos[g].length}</span></h2><div class="lk-grade">${grupos[g].map(cartao).join("")}</div></section>`).join("") || `<p class="vazio">Nenhum link com essa busca.</p>`)
+    : `<section class="cartao lk-vazio">${icone("i-link")}<h2>Os atalhos do marketing num lugar só</h2><p class="sec">Entregas da Jabot, fotos do Cesar, pastas da Zero Vinte, planilhas e ferramentas: cada link vira um botão aqui, separado por grupo.</p>${ed ? `<button class="btn primario" data-lk-novo>${icone("i-mais", "p")}Adicionar o primeiro link</button>` : ""}</section>`;
+  return `<div class="vista"><div class="filtros"><input type="search" id="lk-q" placeholder="Buscar link" value="${esc(LK.q)}" aria-label="Buscar link" style="min-width:240px">${ed && LK.lista.length ? `<button class="btn primario" data-lk-novo>${icone("i-mais", "p")}Novo link</button>` : ""}</div>${corpo}</div>`;
+}
+function abrirLink(id){
+  const x = id ? LK.lista.find(l => l.id === id) : {titulo: "", url: "", grupo: "", descricao: ""};
+  if(!x) return;
+  LK.editando = id || null;
+  const grupos = [...new Set([...LK.lista.map(l => l.grupo).filter(Boolean), ...GRUPOS_SUG])];
+  const d = $("#dlg"); delete d.dataset.evx; delete d.dataset.semana; d.dataset.aberto = ""; d.dataset.tarefa = "";
+  $("#dlg-corpo").innerHTML = `<div class="evx-dlg"><span class="rotulo">Links úteis</span><h2 class="evx-h" style="padding-right:40px">${id ? "Editar link" : "Novo link"}</h2>
+    <form id="lk-form" class="campos" style="margin-top:20px">
+      <label class="larga">Nome do botão<input type="text" name="titulo" required maxlength="120" value="${esc(x.titulo)}" placeholder="Ex.: Fotos do Natal (Cesar)"></label>
+      <label class="larga">Link<input type="text" name="url" required maxlength="1000" value="${esc(x.url)}" placeholder="https://" inputmode="url"></label>
+      <label>Grupo<input type="text" name="grupo" maxlength="60" value="${esc(x.grupo || "")}" list="lk-grupos" placeholder="Ex.: Fornecedores"><datalist id="lk-grupos">${grupos.map(g => `<option value="${esc(g)}">`).join("")}</datalist></label>
+      <label>Descrição (opcional)<input type="text" name="descricao" maxlength="300" value="${esc(x.descricao || "")}" placeholder="O que tem nesse link"></label>
+      <div class="larga linha" style="justify-content:space-between;margin-top:8px">${id ? `<button type="button" class="btn texto atraso" data-lk-excluir>Excluir link</button>` : "<span></span>"}<button class="btn primario" type="submit">Salvar</button></div>
+    </form></div>`;
+  if(!d.open) d.showModal();
+  setTimeout(() => { const i = $("#lk-form [name=titulo]"); if(i) i.focus(); }, 30);
+}
+async function salvarLink(fm){
+  let url = fm.url.value.trim();
+  if(/^http:\/\//i.test(url)) url = "https://" + url.slice(7);
+  if(!/^https:\/\//i.test(url)) url = "https://" + url.replace(/^\/+/, "");
+  try { new URL(url); } catch(e){ notificar("Esse link não parece válido."); return; }
+  const campos = {titulo: fm.titulo.value.trim().slice(0, 120), url, grupo: fm.grupo.value.trim() || null, descricao: fm.descricao.value.trim() || null};
+  if(!campos.titulo) return;
+  const r = LK.editando ? await sb.from("links_uteis").update(campos).eq("id", LK.editando).select().single()
+                        : await sb.from("links_uteis").insert({...campos, ordem: LK.lista.length}).select().single();
+  if(r.error){ notificar("Não foi possível salvar: " + r.error.message); return; }
+  const i = LK.lista.findIndex(x => x.id === r.data.id); if(i >= 0) LK.lista[i] = r.data; else LK.lista.push(r.data);
+  $("#dlg").close(); render(); notificar(LK.editando ? "Link atualizado" : "Link adicionado");
+}
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("[data-lk-novo],[data-lk-editar],[data-lk-excluir]"); if(!b) return;
+  if(b.dataset.lkNovo !== undefined) abrirLink(null);
+  else if(b.dataset.lkEditar) abrirLink(b.dataset.lkEditar);
+  else if(b.dataset.lkExcluir !== undefined){
+    const x = LK.lista.find(l => l.id === LK.editando); if(!x || !confirm(`Excluir o link “${x.titulo}”?`)) return;
+    const r = await sb.from("links_uteis").delete().eq("id", x.id);
+    if(r.error){ notificar("Não foi possível excluir: " + r.error.message); return; }
+    LK.lista = LK.lista.filter(l => l.id !== x.id); $("#dlg").close(); render(); notificar("Link excluído");
+  }
+});
+document.addEventListener("submit", ev => { if(ev.target.id !== "lk-form") return; ev.preventDefault(); if(podeEditar()) salvarLink(ev.target); });
+let tLk = null;
+document.addEventListener("input", ev => { if(ev.target.id !== "lk-q") return; clearTimeout(tLk); const t = ev.target; tLk = setTimeout(() => { LK.q = t.value; const p = t.selectionStart; render(); const el = $("#lk-q"); if(el){ el.focus(); el.setSelectionRange(p, p); } }, 150); });
+{
+  const spr = document.querySelector("svg symbol") && document.querySelector("svg symbol").parentNode;
+  if(spr && !document.getElementById("i-link")) spr.insertAdjacentHTML("beforeend", '<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>');
+  ABAS.push({id: "links", nome: "Links úteis", ico: "i-link", sub: "Atalhos para entregas de fornecedores, pastas e ferramentas do marketing."});
+  const iF = ORDEM_ABAS.indexOf("fornecedores"); ORDEM_ABAS.splice(iF >= 0 ? iF + 1 : ORDEM_ABAS.length, 0, "links");
+  GRUPO_ABA.links = "Cadastros";
+  ABAS.sort((a, b) => ORDEM_ABAS.indexOf(a.id) - ORDEM_ABAS.indexOf(b.id));
+  ABAS.forEach(a => { a.grupo = GRUPO_ABA[a.id]; });
+  VISTAS.links = vLinks;
+  $("#nav").innerHTML = navHTML();
+  if(S.aba === "links") render();
+}
 
 /* ---------- estilos ---------- */
 const css = document.createElement("style");
@@ -727,6 +937,40 @@ li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
 .evx-dlg .evx-topo{padding-right:40px}
 /* painel */
 .pnl-hero h2{font-size:38px}
+.lk-grupo+.lk-grupo{margin-top:28px}
+.lk-g{font:600 15px/1.3 var(--f-titulo);margin:0 0 12px;color:var(--concreto);text-transform:uppercase;letter-spacing:.05em}
+.lk-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.lk-card{position:relative}
+.lk-a{display:flex;gap:14px;align-items:center;padding:16px 44px 16px 16px;border-radius:16px;background:var(--branco);box-shadow:var(--sombra);color:inherit;text-decoration:none;min-height:76px;transition:transform .2s,box-shadow .2s}
+.lk-a:hover{transform:translateY(-2px);box-shadow:var(--sombra-alta)}
+.lk-a:focus-visible{outline:3px solid rgba(0,122,255,.35);outline-offset:2px}
+.lk-ini{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;font:700 17px/1 var(--f-titulo);flex:none}
+.lk-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.lk-t b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk-t small{font-size:12.5px;color:var(--concreto);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.lk-dom{color:var(--madeira)!important}
+.lk-ed{position:absolute;top:10px;right:10px;width:30px;height:30px;border:0;border-radius:50%;background:none;color:var(--pedra);cursor:pointer;opacity:0;transition:opacity .15s,background .15s}
+.lk-card:hover .lk-ed,.lk-ed:focus-visible{opacity:1}
+.lk-ed:hover{background:var(--suave);color:var(--madeira)}
+.lk-vazio{text-align:center;padding:48px 28px}
+.lk-vazio>.ico{width:40px;height:40px;color:var(--madeira);margin-bottom:12px}
+.lk-vazio p{max-width:52ch;margin:8px auto 20px}
+.pnl-carga .svg-g{width:100%;height:auto;display:block;overflow:visible}
+.pnl-sem{cursor:pointer;outline:none}
+.pnl-sem-alvo{fill:transparent;transition:fill .15s}
+.pnl-sem:hover .pnl-sem-alvo,.pnl-sem:focus-visible .pnl-sem-alvo{fill:var(--suave)}
+.pnl-sem-n{font:600 14px var(--f-texto);fill:var(--grafite)}
+.pnl-sem-n.pesada{fill:#FF9500}
+.pnl-sem-m{font:500 11.5px var(--f-texto);fill:var(--concreto)}
+.evx-data{border:0;background:none;padding:0;text-align:left;cursor:pointer;border-radius:4px;font:inherit}
+.evx-data:hover{text-decoration:underline;text-underline-offset:3px}
+.evx-data-m{color:var(--madeira);font-size:8px;vertical-align:middle}
+.evx-data-in{min-height:30px;padding:2px 8px;font-size:13px;max-width:170px}
+.evx-add{grid-template-columns:40px minmax(0,1fr) 150px auto;gap:8px}
+.evx-add input[type=date]{min-height:32px;padding:2px 8px;font-size:13px;opacity:0;transition:opacity .15s}
+.evx-add:focus-within input[type=date]{opacity:1}
+.evx-add .btn{min-height:32px;padding:4px 14px;opacity:0;pointer-events:none;transition:opacity .15s}
+.evx-add:focus-within .btn{opacity:1;pointer-events:auto}
 .pnl-c{display:flex;flex-direction:column;align-self:start}
 .pnl-evs{display:flex;flex-direction:column;gap:8px}
 .pnl-ev{display:grid;grid-template-columns:52px minmax(0,1fr) 56px;gap:14px;align-items:center;width:100%;padding:12px 14px;border:0;border-radius:16px;background:var(--suave);text-align:left;color:inherit;cursor:pointer;position:relative;transition:transform .2s,box-shadow .2s,background .2s}
@@ -781,6 +1025,12 @@ li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
   .evx-resp.vazio{opacity:1}
   .evx-dlg{padding:24px 18px}
   .pnl-hero h2{font-size:30px}
+  .evx-add{grid-template-columns:40px minmax(0,1fr) auto}
+  .evx-add input[name=t]{grid-column:2 / span 2}
+  .evx-add input[type=date]{grid-column:2;opacity:1}
+  .evx-add .btn{opacity:1;pointer-events:auto}
+  .lk-grade{grid-template-columns:1fr}
+  .lk-ed{opacity:1}
 }`;
 document.head.appendChild(css);
 })();
