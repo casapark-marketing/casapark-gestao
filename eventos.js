@@ -338,8 +338,8 @@ function fichaEvento(e, noDialogo){
         <span class="evx-fase-n tab peq ${atr ? "atraso" : pf.f === pf.n ? "ok" : "sec"}">${pf.f}/${pf.n}</span></div>
       <ul class="evx-ck">${l.map(x => `<li class="${x.feito ? "feito" : ""} ${x.atrasado ? "atrasado" : ""}">
           <label class="alvo"><input type="checkbox" class="marcar" data-evx-ck="${esc(x.id)}" data-evx-it="${esc(it.id)}" ${x.feito ? "checked" : ""} ${ed ? "" : "disabled"} aria-label="Concluir: ${esc(x.texto)}"></label>
-          <div class="evx-ck-t"><span class="t-nome">${esc(x.texto)}</span>${linhaPrazo(x, it.id)}</div>
-          <div class="evx-ck-d">${selResp(x.resp || "", `data-evx-resp-item="${esc(x.id)}" data-evx-it="${esc(it.id)}"`)}${ed ? `<button class="evx-x" data-evx-del="${esc(x.id)}" data-evx-it="${esc(it.id)}" aria-label="Remover item" title="Remover item">×</button>` : ""}</div>
+          <div class="evx-ck-t"><span class="t-nome" ${ed ? `data-evx-ed="${esc(x.id)}" data-evx-it="${esc(it.id)}" title="Clique para editar"` : ""}>${esc(x.texto)}</span>${linhaPrazo(x, it.id)}</div>
+          <div class="evx-ck-d">${selResp(x.resp || "", `data-evx-resp-item="${esc(x.id)}" data-evx-it="${esc(it.id)}"`)}${ed ? `<button class="evx-x evx-ed" data-evx-ed="${esc(x.id)}" data-evx-it="${esc(it.id)}" aria-label="Editar item: ${esc(x.texto)}" title="Editar texto">${icone("i-lapis")}</button><button class="evx-x" data-evx-del="${esc(x.id)}" data-evx-it="${esc(it.id)}" aria-label="Remover item: ${esc(x.texto)}" title="Remover item">${icone("i-x")}</button>` : ""}</div>
         </li>`).join("")}</ul>
       ${ed ? `<form class="evx-add" data-evx-add="${esc(fase)}" data-evx-it="${esc(it.id)}" data-evx-dias="${ultimoDias}"><span class="evx-add-ico" aria-hidden="true">+</span><input name="t" placeholder="Adicionar item em ${esc(fase)}" aria-label="Novo item em ${esc(fase)}" autocomplete="off" maxlength="160"><input type="date" name="d" aria-label="Data do novo item (opcional)" title="Data (opcional)"><button class="btn peq" type="submit">Adicionar</button></form>` : ""}
     </div>`;
@@ -615,7 +615,7 @@ VISTAS.painel = vPainelNovo;
 
 /* ---------- interação ---------- */
 document.addEventListener("click", async ev => {
-  const b = ev.target.closest("[data-evx],[data-evx-em-dia],[data-evx-data],[data-dmck-abrir],[data-semana],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
+  const b = ev.target.closest("[data-evx],[data-evx-em-dia],[data-evx-data],[data-dmck-abrir],[data-semana],[data-evx-filtro],[data-evx-env],[data-evx-apoio],[data-evx-abrir],[data-evx-ir],[data-evx-del],[data-evx-ed],[data-evx-nota],[data-evx-forn-add],[data-evx-link-add],[data-evx-lin-del]");
   if(!b) return;
   const ds = b.dataset;
   if(ds.evx){ S.evx.sel = ds.evx; renderLeve(); if(matchMedia("(max-width: 900px)").matches) $("#evx-ficha")?.scrollIntoView({behavior: "smooth", block: "start"}); }
@@ -639,6 +639,12 @@ document.addEventListener("click", async ev => {
   else if(ds.evxApoio !== undefined){ S.evx.verApoio = true; renderLeve(); }
   else if(ds.evxAbrir){ abrirNoDialogo(ds.evxAbrir); }
   else if(ds.evxIr){ $("#dlg").close(); S.evx.sel = ds.evxIr; const it = M.porId[ds.evxIr]; if(it && it.fim < HOJE) S.evx.filtro = "realizados"; else S.evx.filtro = "proximos"; S.evx.env = "todos"; irPara("eventos"); }
+  else if(ds.evxEd){
+    const li = b.closest("li"); const nome = li && li.querySelector(".t-nome"); if(!nome || li.querySelector(".evx-ed-in")) return;
+    const inp = document.createElement("input"); inp.className = "evx-ed-in"; inp.value = nome.textContent; inp.maxLength = 160;
+    inp.dataset.evxEdIn = ds.evxEd; inp.dataset.evxIt = ds.evxIt; inp.dataset.orig = nome.textContent; inp.setAttribute("aria-label", "Texto do item (Enter salva, Esc cancela)");
+    nome.replaceWith(inp); li.classList.add("editando"); inp.focus(); inp.select();
+  }
   else if(ds.evxDel){
     const e = acharEv(ds.evxIt); if(!e) return; const f = await garantirFicha(e); if(!f) return;
     const antes = f.checklist || []; const sai = antes.find(x => x.id === ds.evxDel);
@@ -747,6 +753,21 @@ document.addEventListener("submit", async ev => {
   setTimeout(() => { const n = $$("[data-evx-add]").find(x => x.dataset.evxAdd === fase); if(n) n.t.focus(); }, 30);
 });
 
+async function salvarTextoItem(inp){
+  if(inp.dataset.feito) return; inp.dataset.feito = "1";
+  const txt = inp.value.trim();
+  if(!txt || txt === inp.dataset.orig){ redesenharAqui(); return; }
+  const e = acharEv(inp.dataset.evxIt); if(!e) return; const f = await garantirFicha(e); if(!f) return;
+  const orig = inp.dataset.orig, id = inp.dataset.evxEdIn;
+  await gravar(f, {}, {item: id, campos: {texto: txt}}); redesenharAqui();
+  notificar("Item atualizado", async () => { const g = EV.fichas.get(f.chave); await gravar(g, {}, {item: id, campos: {texto: orig}}); redesenharAqui(); });
+}
+document.addEventListener("keydown", ev => {
+  const t = ev.target; if(!t.matches || !t.matches("[data-evx-ed-in]")) return;
+  if(ev.key === "Enter"){ ev.preventDefault(); salvarTextoItem(t); }
+  else if(ev.key === "Escape"){ ev.preventDefault(); ev.stopPropagation(); t.dataset.feito = "1"; redesenharAqui(); }
+});
+document.addEventListener("focusout", ev => { const t = ev.target; if(t.matches && t.matches("[data-evx-ed-in]")) salvarTextoItem(t); });
 document.addEventListener("keydown", ev => { const g = ev.target.closest && ev.target.closest("[data-semana]"); if(g && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); abrirSemana(g.dataset.semana); } });
 
 /* ---------- Painel: Casapark Prime (premiações vigentes e quanto falta para fechar) ---------- */
@@ -899,6 +920,7 @@ let tLk = null;
 document.addEventListener("input", ev => { if(ev.target.id !== "lk-q") return; clearTimeout(tLk); const t = ev.target; tLk = setTimeout(() => { LK.q = t.value; const p = t.selectionStart; render(); const el = $("#lk-q"); if(el){ el.focus(); el.setSelectionRange(p, p); } }, 150); });
 {
   const spr = document.querySelector("svg symbol") && document.querySelector("svg symbol").parentNode;
+  if(spr && !document.getElementById("i-lapis")) spr.insertAdjacentHTML("beforeend", '<symbol id="i-lapis" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></symbol>');
   if(spr && !document.getElementById("i-link")) spr.insertAdjacentHTML("beforeend", '<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>');
   ABAS.push({id: "links", nome: "Links úteis", ico: "i-link", sub: "Atalhos para entregas de fornecedores, pastas e ferramentas do marketing."});
   const iF = ORDEM_ABAS.indexOf("fornecedores"); ORDEM_ABAS.splice(iF >= 0 ? iF + 1 : ORDEM_ABAS.length, 0, "links");
@@ -966,6 +988,11 @@ li.feito .evx-resp.vazio{display:none}
 .evx-x{width:30px;height:30px;border:0;border-radius:50%;background:none;color:var(--pedra);font-size:18px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s,background .15s}
 li:hover>.evx-ck-d .evx-x,.evx-x:focus-visible,.evx-linha .evx-x{opacity:1}
 .evx-x:hover{background:var(--suave);color:var(--tijolo)}
+.evx-x{display:inline-grid;place-items:center}.evx-x .ico{width:15px;height:15px}
+li:hover>.evx-ck-d .evx-x,li:focus-within>.evx-ck-d .evx-x{opacity:1}
+.evx-x.evx-ed:hover{color:var(--grafite)}
+.evx-ck-t .t-nome[data-evx-ed]{cursor:text;border-radius:4px}.evx-ck-t .t-nome[data-evx-ed]:hover{background:var(--suave)}
+.evx-ed-in{width:100%;min-height:32px;padding:4px 8px;font:inherit;font-size:14px;border:1px solid var(--madeira);border-radius:8px;background:var(--branco);color:var(--grafite)}
 .evx-add{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center}
 .evx-add-ico{display:grid;place-items:center;color:var(--pedra);font-size:20px}
 .evx-add input{border:0;background:none;min-height:38px;padding:6px 0;box-shadow:none!important}

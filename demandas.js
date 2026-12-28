@@ -94,6 +94,14 @@ st.textContent = `
 @media (max-width:640px){.dform,.dform fieldset{grid-template-columns:1fr}}
 .dcheck li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--suave);font-size:14px}.dcheck li.feito span{text-decoration:line-through;color:var(--concreto)}
 .dcheck input{width:18px;height:18px;margin-top:2px;flex:none}.dcheck small{color:var(--concreto);margin-left:auto;white-space:nowrap}
+.dcheck li{align-items:center}.dcheck .ck-txt{cursor:text;border-radius:4px}.dcheck .ck-txt:hover{background:var(--suave)}
+.ck-acoes{display:flex;gap:2px;flex:none}
+.ck-ico{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:50%;background:none;color:var(--concreto);cursor:pointer;transition:background .15s,color .15s}
+.ck-ico .ico{width:16px;height:16px}.ck-ico:hover{background:var(--suave);color:var(--grafite)}.ck-ico.perigo:hover{color:var(--tijolo)}
+.ck-ico:focus-visible{outline:2px solid var(--madeira);outline-offset:1px}
+.dcheck li.ck-editando{gap:8px;padding:8px 0}.dcheck li.ck-editando input{width:auto;height:auto;margin:0}
+.dcheck .ck-ed-t{flex:1;min-width:0}.dcheck .ck-ed-d{flex:none;width:160px}
+@media (max-width:640px){.dcheck li.ck-editando{flex-wrap:wrap}.dcheck .ck-ed-t{flex-basis:100%}}
 .dref{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 36px;gap:8px;margin-bottom:8px}
 .dacoes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;position:sticky;bottom:-24px;background:var(--branco);padding:12px 0}
 .papel-leitor .dcard,.papel-leitor .dlin{pointer-events:auto}`;
@@ -194,7 +202,7 @@ function vHistorico(){
 function abrirFicha(id, padrao){
   const d = id ? DM.lista.find(x => x.id === id) : {titulo: "", categoria: "Rotina", tipo_entrega: "Post / carrossel", etapa: "a_fazer", situacao: "ativa", responsavel: window.PERFIL && window.PERFIL.nome || "", inicio: isoD(HOJE), prazo: null, origem: "whatsapp", briefing: {}, referencias: [], checklist: [], aprovacao: "nao_precisa", aprovador: "", ...(padrao || {})};
   if(!d) return;
-  DM.editando = JSON.parse(JSON.stringify(d));
+  DM.editando = JSON.parse(JSON.stringify(d)); DM.ckEd = null;
   desenharFicha();
   if(!$("#dlg").open) $("#dlg").showModal();
 }
@@ -222,7 +230,9 @@ function desenharFicha(){
     </fieldset>
     <fieldset><legend>Referências e anexos</legend><div class="larga" id="dm-refs">${(d.referencias || []).map((r, k) => `<div class="dref"><input data-ref-t="${k}" placeholder="Nome" value="${esc(r.titulo || "")}" ${dis}><input data-ref-u="${k}" type="url" placeholder="https://drive.google.com/…" value="${esc(r.url || "")}" ${dis}>${ro ? (r.url && /^https?:\/\//.test(r.url) ? `<a class="btn texto" href="${esc(r.url)}" target="_blank" rel="noopener">Abrir</a>` : "") : `<button type="button" class="btn texto" data-ref-x="${k}" aria-label="Remover">✕</button>`}</div>`).join("")}
       ${ro ? "" : `<button type="button" class="btn" data-ref-add>${icone("i-mais", "p")}Adicionar link</button>`}</div></fieldset>
-    <fieldset><legend>Checklist</legend><ul class="larga dcheck">${(d.checklist || []).map((c, k) => `<li class="${c.feito ? "feito" : ""}"><input type="checkbox" data-ck="${k}" ${c.feito ? "checked" : ""} ${dis}><span>${esc(c.t)}${c.area ? ` <small style="margin:0">· ${esc(c.area)}</small>` : ""}</span><small>${c.prazo ? fData(dataD(c.prazo)) : ""}</small>${ro ? "" : `<button type="button" class="btn texto" data-ck-x="${k}" aria-label="Remover" style="padding:0 4px">✕</button>`}</li>`).join("") || `<li class="sec">Nenhum item.</li>`}</ul>
+    <fieldset><legend>Checklist</legend><ul class="larga dcheck">${(d.checklist || []).map((c, k) => !ro && DM.ckEd === k
+      ? `<li class="ck-editando"><input class="ck-ed-t" data-ck-ed-t="${k}" value="${esc(c.t)}" maxlength="160" aria-label="Texto do item"><input class="ck-ed-d" type="date" data-ck-ed-d="${k}" value="${esc(c.prazo || "")}" aria-label="Prazo do item"><button type="button" class="btn primario peq" data-ck-ok="${k}">Salvar</button><button type="button" class="btn texto peq" data-ck-cancel>Cancelar</button></li>`
+      : `<li class="${c.feito ? "feito" : ""}"><input type="checkbox" data-ck="${k}" ${c.feito ? "checked" : ""} ${dis} aria-label="Concluir: ${esc(c.t)}"><span ${ro ? "" : `class="ck-txt" data-ck-ed="${k}" title="Clique para editar"`}>${esc(c.t)}${c.area ? ` <small style="margin:0">· ${esc(c.area)}</small>` : ""}</span><small>${c.prazo ? fData(dataD(c.prazo)) : ""}</small>${ro ? "" : `<span class="ck-acoes"><button type="button" class="ck-ico" data-ck-ed="${k}" aria-label="Editar item: ${esc(c.t)}" title="Editar">${icone("i-lapis")}</button><button type="button" class="ck-ico perigo" data-ck-x="${k}" aria-label="Remover item: ${esc(c.t)}" title="Remover">${icone("i-x")}</button></span>`}</li>`).join("") || `<li class="sec">Nenhum item.</li>`}</ul>
       ${ro ? "" : `<div class="larga dref" style="grid-template-columns:minmax(0,1fr) 150px auto"><input id="ck-novo" placeholder="Novo item do checklist"><input id="ck-prazo" type="date"><button type="button" class="btn" data-ck-add>Adicionar</button></div>`}</fieldset>
     <fieldset><legend>Aprovação</legend>
       <label>Quem aprova<input name="aprovador" maxlength="80" list="dm-pessoas" value="${esc(d.aprovador || "")}" ${dis}></label>
@@ -274,9 +284,26 @@ document.addEventListener("drop", async ev => {
   if(!r){ d.etapa = antes; render(); } else if(r.etapa === "feito") toast("Concluída: " + r.titulo);
 });
 
+/* ---------- editar item do checklist (texto e prazo) ---------- */
+function salvarItemCk(k){
+  const t = $(`[data-ck-ed-t="${k}"]`), dt = $(`[data-ck-ed-d="${k}"]`); if(!t) return;
+  const txt = t.value.trim(); if(!txt){ toast("O item precisa de um texto."); t.focus(); return; }
+  const d = lerFicha(), c = d.checklist[k]; if(!c) return;
+  c.t = txt; c.prazo = dt && dt.value ? dt.value : null;
+  DM.ckEd = null; desenharFicha();
+  const b = $(`[data-ck-ed="${k}"].ck-ico`); if(b) b.focus();
+  toast("Item atualizado. Salve a demanda para gravar.");
+}
+function cancelarItemCk(){ const k = DM.ckEd; lerFicha(); DM.ckEd = null; desenharFicha(); const b = $(`[data-ck-ed="${k}"].ck-ico`); if(b) b.focus(); }
+document.addEventListener("keydown", ev => {
+  const t = ev.target; if(!t.matches || !t.matches("[data-ck-ed-t],[data-ck-ed-d],#ck-novo,#ck-prazo")) return;
+  if(ev.key === "Enter"){ ev.preventDefault(); if(t.matches("#ck-novo,#ck-prazo")) $("[data-ck-add]").click(); else salvarItemCk(+(t.dataset.ckEdT ?? t.dataset.ckEdD)); }
+  else if(ev.key === "Escape" && !t.matches("#ck-novo,#ck-prazo")){ ev.preventDefault(); ev.stopPropagation(); cancelarItemCk(); }
+});
+
 /* ---------- cliques e campos ---------- */
 document.addEventListener("click", async ev => {
-  const b = ev.target.closest("[data-dm],[data-dm-nova],[data-dm-visao],[data-dm-reabrir],[data-dm-exportar],[data-ref-add],[data-ref-x],[data-ck-add],[data-ck-x],[data-dm-concluir],[data-dm-cancelar],[data-dm-excluir]");
+  const b = ev.target.closest("[data-dm],[data-dm-nova],[data-dm-visao],[data-dm-reabrir],[data-dm-exportar],[data-ref-add],[data-ref-x],[data-ck-add],[data-ck-x],[data-ck-ed],[data-ck-ok],[data-ck-cancel],[data-dm-concluir],[data-dm-cancelar],[data-dm-excluir]");
   if(!b) return;
   const ds = b.dataset;
   if(ds.dm !== undefined && !b.closest("form")){ ev.preventDefault(); abrirFicha(ds.dm); }
@@ -287,7 +314,10 @@ document.addEventListener("click", async ev => {
   else if(ds.refAdd !== undefined){ lerFicha().referencias.push({titulo: "", url: ""}); desenharFicha(); }
   else if(ds.refX !== undefined){ lerFicha().referencias.splice(+ds.refX, 1); desenharFicha(); }
   else if(ds.ckAdd !== undefined){ const t = ($("#ck-novo").value || "").trim(); if(!t) return; const d = lerFicha(); d.checklist = [...(d.checklist || []), {id: "c" + Date.now().toString(36), t, prazo: $("#ck-prazo").value || null, feito: false}]; desenharFicha(); }
-  else if(ds.ckX !== undefined){ lerFicha().checklist.splice(+ds.ckX, 1); desenharFicha(); }
+  else if(ds.ckX !== undefined){ lerFicha().checklist.splice(+ds.ckX, 1); DM.ckEd = null; desenharFicha(); }
+  else if(ds.ckEd !== undefined){ lerFicha(); DM.ckEd = +ds.ckEd; desenharFicha(); const i = $(`[data-ck-ed-t="${ds.ckEd}"]`); if(i){ i.focus(); i.select(); } }
+  else if(ds.ckOk !== undefined) salvarItemCk(+ds.ckOk);
+  else if(ds.ckCancel !== undefined) cancelarItemCk();
   else if(ds.dmConcluir !== undefined) salvarFicha({etapa: "feito"});
   else if(ds.dmCancelar !== undefined){ if(confirm("Cancelar esta demanda? Ela vai para o Histórico e pode ser reaberta depois.")) salvarFicha({situacao: "cancelada"}); }
   else if(ds.dmExcluir !== undefined){
